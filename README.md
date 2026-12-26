@@ -41,3 +41,19 @@ cd web && npm run dev
 
 cd api && npm run start:dev
 ```
+
+## Deploying to a VPS
+
+Needs Docker with the Compose plugin, ports 80 and 443 open, and a domain pointing to the VPS.
+
+```bash
+cp .env.example .env   # fill in the values
+docker compose up -d --build
+```
+
+Caddy serves the web app, forwards `/api` to the API and issues the HTTPS certificate. The API applies pending migrations when it starts. Run the same `docker compose up` command after a `git pull` to deploy a new version.
+
+#### Back up the database
+```bash
+docker compose exec -T db pg_dump -U fintrack fintrack > backup.sql
+```

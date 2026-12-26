@@ -1,0 +1,46 @@
+# Production stack. For local development, api/docker-compose.yaml runs only the database.
+name: fintrack
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: fintrack
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      POSTGRES_DB: fintrack
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'fintrack']
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build: ./api
+    init: true
+    environment:
+      DATABASE_URL: postgresql://fintrack:${POSTGRES_PASSWORD}@db:5432/fintrack?schema=public
+      JWT_SECRET: ${JWT_SECRET:?set it in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build: ./web
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set it in .env}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      # Keeps the TLS certificates across deploys.
+      - caddy_data:/data
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  caddy_data:
