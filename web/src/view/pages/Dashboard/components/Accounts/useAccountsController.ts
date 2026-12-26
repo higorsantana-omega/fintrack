@@ -12,11 +12,11 @@ export function useAccountsController() {
     isEnd: false
   })
 
-  const { accounts, isFetching } = useBankAccounts()
+  const { accounts, isInitialLoading } = useBankAccounts()
 
   const currentBalance = useMemo(() => {
     return accounts.reduce((acc, curr) => acc + curr.currentBalance ,0)
   }, [accounts])
 
-  return { currentBalance, accounts, isLoading: isFetching, toggleCloseNewAccountModal, sliderState, setSliderState, windowWidth, areValuesVisible, toggleValueVisibility }
+  return { currentBalance, accounts, isLoading: isInitialLoading, toggleCloseNewAccountModal, sliderState, setSliderState, windowWidth, areValuesVisible, toggleValueVisibility }
 }

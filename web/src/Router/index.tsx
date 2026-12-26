@@ -15,6 +15,7 @@ import { BorrowerDetail } from '../view/pages/BorrowerDetail'
 import { Categories } from '../view/pages/Categories'
 import { Wishlist } from '../view/pages/Wishlist'
 import { Onboarding } from '../view/pages/Onboarding'
+import { AccessKeys } from '../view/pages/AccessKeys'
 
 export function Router () {
   return (
@@ -41,6 +42,7 @@ export function Router () {
             <Route path='/dividas/pessoas/:borrowerId' element={<BorrowerDetail />}/>
             <Route path='/categorias' element={<Categories />}/>
             <Route path='/wishlist' element={<Wishlist />}/>
+            <Route path='/chaves' element={<AccessKeys />}/>
           </Route>
         </Route>
       </Routes>

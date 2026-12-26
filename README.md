@@ -56,3 +56,28 @@ Run it on the VPS, with the name of the `db` container shown by `docker ps`.
 ```bash
 docker exec <db-container> pg_dump -U fintrack fintrack > backup.sql
 ```
+
+## Connecting Claude (MCP)
+
+The MCP server is part of the API. Its address is `https://<domain>/api/mcp` (`http://localhost:3000/mcp` when running locally).
+
+1. In fintrack, open the user menu, then **Chaves de acesso**, and create a key. It is shown only once.
+2. In Claude on the web or Desktop, add a custom connector with the address above, named `fintrack - minhas finanças, gastos e contas`. Choose **API key**, paste only the key and send it as `Authorization: Bearer`. The connector then works on the phone too.
+3. Without the **API key** option, choose **No sign-in** and add the request header `authorization` with the value `Bearer <key>`.
+
+With Claude Code:
+```bash
+claude mcp add --transport http --scope user fintrack https://<domain>/api/mcp --header "Authorization: Bearer <key>"
+```
+
+Anyone holding a key can read and delete everything in that account. On a Claude Team or Enterprise plan, the whole organization would use the same key. Revoke a key on the same screen.
+
+#### Check after a deploy
+```bash
+# 401: the endpoint is up and refuses a request without a key
+curl -i -X POST https://<domain>/api/mcp
+
+# 404: no OAuth login is announced
+curl -i https://<domain>/.well-known/oauth-protected-resource
+```
+Then connect a real account, ask Claude for your balance, revoke the key and ask again: the second question must fail.
