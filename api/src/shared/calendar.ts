@@ -25,6 +25,13 @@ export function getToday(now = new Date()) {
   return toCalendarDate(now);
 }
 
+/** Whether an instant falls between two calendar days, both included. */
+export function isInPeriod(instant: Date, from: Date, to: Date) {
+  const day = toCalendarDate(instant);
+
+  return day >= from && day <= to;
+}
+
 export function toNoonUtc(calendarDate: Date) {
   return new Date(
     Date.UTC(

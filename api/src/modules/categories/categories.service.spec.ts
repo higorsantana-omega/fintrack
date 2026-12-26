@@ -974,6 +974,94 @@ describe('CategoriesService', () => {
     });
   });
 
+  describe('getSpending', () => {
+    const transaction = (id: string, date: string, overrides: object = {}) => ({
+      id,
+      userId: ANA,
+      name: id,
+      value: 20,
+      date: new Date(date),
+      type: 'EXPENSE',
+      categoryId: 'delivery',
+      creditCardId: null,
+      goalId: null,
+      borrowerId: null,
+      debtId: null,
+      bankAccount: { id: 'itau', name: 'Itaú' },
+      category: { key: 'delivery' },
+      ...overrides,
+    });
+    const getWeek = () =>
+      service.getSpending(ANA, day('2026-10-11'), day('2026-10-17'));
+
+    it('takes the days of São Paulo, both ends included, newest first', async () => {
+      accountTransactions.push(
+        transaction('saturday-before-22h', '2026-10-11T01:00:00.000Z'),
+        transaction('sunday', '2026-10-11T12:00:00.000Z'),
+        transaction('saturday-22h', '2026-10-18T01:00:00.000Z'),
+        transaction('sunday-after', '2026-10-18T12:00:00.000Z'),
+      );
+
+      const { total, items } = await getWeek();
+
+      expect(items.map(({ id }) => id)).toEqual(['saturday-22h', 'sunday']);
+      expect(total).toBe(40);
+    });
+
+    it('turns the due subscriptions into purchases before adding up', async () => {
+      materialize.mockImplementation(async () => {
+        cards.push({
+          id: 'nubank',
+          userId: ANA,
+          name: 'Nubank',
+          purchases: [
+            {
+              id: 'netflix',
+              kind: 'PURCHASE',
+              description: 'Netflix',
+              totalValue: 55.9,
+              purchaseDate: noon('2026-10-14'),
+              installmentsCount: 1,
+              category: { id: 'entertainment', key: 'entertainment' },
+            },
+          ],
+        });
+      });
+      accountTransactions.push(
+        transaction('pizza', '2026-10-12T12:00:00.000Z', { value: 0.2 }),
+        transaction('invoice', '2026-10-12T12:00:00.000Z', {
+          creditCardId: 'nubank',
+        }),
+      );
+
+      const { total, categories: totals } = await getWeek();
+
+      expect(materialize).toHaveBeenCalledWith(ANA, day('2026-10-17'));
+      expect(total).toBe(56.1);
+      expect(totals).toEqual(
+        expect.arrayContaining([
+          { id: 'food', parentId: null, total: 0.2 },
+          { id: 'delivery', parentId: 'food', total: 0.2 },
+          { id: 'leisure', parentId: null, total: 55.9 },
+        ]),
+      );
+    });
+
+    it('keeps an expense without a category apart', async () => {
+      accountTransactions.push(
+        transaction('old', '2026-10-12T12:00:00.000Z', {
+          categoryId: null,
+          category: null,
+        }),
+      );
+
+      await expect(getWeek()).resolves.toMatchObject({
+        total: 20,
+        noCategory: 20,
+      });
+    });
+  });
+
   describe('budgets (KTD2, KTD3)', () => {
     it('sets the limit of a default category, and a new value replaces it keeping the overrides', async () => {
       await service.setBudget(ANA, 'food', 1500);

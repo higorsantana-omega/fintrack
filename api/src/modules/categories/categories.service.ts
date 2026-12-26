@@ -13,17 +13,19 @@ import {
   getMonthKey,
   getMonthStart,
   getToday,
+  isInPeriod,
   parseMonthKey,
   toCents,
   toNoonUtc,
 } from 'src/shared/calendar';
-import { MAX_DATE_DISTANCE_MONTHS } from '../cards/card-calculations';
+import { MAX_DATE_DISTANCE_MONTHS, addDays } from '../cards/card-calculations';
 import {
   SYSTEM_KEYS_OUT_OF_TOTALS,
   countsInTab,
   getCategoryMonthTotals,
   getMonthBudgets,
   getMonthCardItems,
+  getPeriodPurchaseItems,
 } from './categories-calculations';
 import { SYSTEM_CATEGORY_KEYS } from './categories.constants';
 import { CreateCategoryDto } from './dto/create-category.dto';
@@ -50,6 +52,10 @@ export const BUDGET_CATEGORY_MESSAGE =
   'Only expense categories that count in the totals can have a limit.';
 export const BUDGET_REQUIRED_MESSAGE =
   'A month can only be adjusted on a category that has a limit.';
+
+type SummaryTransaction = Awaited<
+  ReturnType<TransactionsRepository['findManyForSummary']>
+>[number];
 
 const normalize = (name: string) => name.trim().toLowerCase();
 
@@ -101,29 +107,16 @@ export class CategoriesService {
     const inTree = (categoryId: string | null) =>
       treeIds.has(categoryId) ? categoryId : null;
 
-    const accountItems = transactions
-      .filter((transaction) =>
-        countsInTab(
-          { ...transaction, categoryKey: transaction.category?.key ?? null },
-          type,
-        ),
-      )
-      .map((transaction) => ({
-        id: transaction.id,
-        date: transaction.date,
-        description: transaction.name,
-        cents: toCents(transaction.value),
-        categoryId: inTree(transaction.categoryId),
-        source: {
-          type: 'ACCOUNT' as const,
-          id: transaction.bankAccount.id,
-          name: transaction.bankAccount.name,
-        },
+    const accountItems = this.getAccountItems(transactions, type).map(
+      (item) => ({
+        ...item,
+        categoryId: inTree(item.categoryId),
         installmentNumber: null as number | null,
         installmentsCount: null as number | null,
         isForecast: false,
         isRefund: false,
-      }));
+      }),
+    );
 
     // Card entries are expenses only.
     const cardItems =
@@ -183,12 +176,50 @@ export class CategoriesService {
         total: fromCents(totals.noCategory.total),
         share: totals.noCategory.share,
       },
-      items: items
-        .sort(
-          (a, b) =>
-            b.date.getTime() - a.date.getTime() || a.id.localeCompare(b.id),
-        )
-        .map(({ cents, ...item }) => ({ ...item, value: fromCents(cents) })),
+      items: this.toSortedValues(items),
+    };
+  }
+
+  /**
+   * What the user bought between two calendar days, both included: account
+   * expenses on their day, and card purchases whole on the day of the purchase.
+   */
+  async getSpending(userId: string, from: Date, to: Date) {
+    const type = TransactionType.EXPENSE;
+
+    // A charge that fell due since the last read is only a purchase after this.
+    await this.cardPurchasesRepository.materializeRecurringCharges(
+      userId,
+      getToday(),
+    );
+    const [categories, cards, transactions] = await Promise.all([
+      this.categoriesRepository.findMany(userId),
+      this.creditCardsRepository.findManyByUserId(userId),
+      // A day in São Paulo ends up to 3 hours into the next one in UTC.
+      this.transactionsRepository.findManyForSummary(
+        userId,
+        from,
+        addDays(to, 2),
+      ),
+    ]);
+
+    const items = [
+      ...this.getAccountItems(transactions, type)
+        .filter(({ date }) => isInPeriod(date, from, to))
+        .map((item) => ({ ...item, installmentsCount: 1 })),
+      ...getPeriodPurchaseItems(cards, from, to),
+    ];
+    const totals = getCategoryMonthTotals(categories, items, type);
+
+    return {
+      total: fromCents(totals.net),
+      categories: totals.categories.map(({ id, parentId, total }) => ({
+        id,
+        parentId,
+        total: fromCents(total),
+      })),
+      noCategory: fromCents(totals.noCategory.total),
+      items: this.toSortedValues(items),
     };
   }
 
@@ -333,6 +364,44 @@ export class CategoriesService {
 
     await this.categoriesRepository.moveItemsAndDelete(doomed, destination.id);
     return null;
+  }
+
+  /** The account transactions that count in the tab. */
+  private getAccountItems(
+    transactions: SummaryTransaction[],
+    type: TransactionType,
+  ) {
+    return transactions
+      .filter((transaction) =>
+        countsInTab(
+          { ...transaction, categoryKey: transaction.category?.key ?? null },
+          type,
+        ),
+      )
+      .map((transaction) => ({
+        id: transaction.id,
+        date: transaction.date,
+        description: transaction.name,
+        cents: toCents(transaction.value),
+        categoryId: transaction.categoryId,
+        source: {
+          type: 'ACCOUNT' as const,
+          id: transaction.bankAccount.id,
+          name: transaction.bankAccount.name,
+        },
+      }));
+  }
+
+  /** Newest first, in reais. */
+  private toSortedValues<
+    Item extends { id: string; date: Date; cents: number },
+  >(items: Item[]) {
+    return items
+      .sort(
+        (a, b) =>
+          b.date.getTime() - a.date.getTime() || a.id.localeCompare(b.id),
+      )
+      .map(({ cents, ...item }) => ({ ...item, value: fromCents(cents) }));
   }
 
   private parseMonthInRange(month: string, today: Date) {

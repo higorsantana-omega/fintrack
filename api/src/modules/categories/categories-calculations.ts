@@ -1,4 +1,4 @@
-import { getMonthKey, toCents } from 'src/shared/calendar';
+import { getMonthKey, isInPeriod, toCents } from 'src/shared/calendar';
 import {
   CARD_PAYMENT_CATEGORY_KEY,
   DEBT_CATEGORY_KEY,
@@ -166,6 +166,45 @@ export function getMonthCardItems(
 
     return [...installments, ...forecasts];
   });
+}
+
+// Purchases of a period --------------------------------------------------------
+
+/** The shape `CardsRepository.findManyByUserId` returns, as far as needed. */
+export type PeriodCard = {
+  id: string;
+  name: string;
+  purchases: (Omit<MonthPurchase, 'installments'> & { totalValue: number })[];
+};
+
+/**
+ * Purchases and refunds of all cards made between two calendar days, both
+ * included, whole on the day of the purchase. Never the sum of the
+ * installments: a purchase already in progress only has the last ones.
+ */
+export function getPeriodPurchaseItems(
+  cards: PeriodCard[],
+  from: Date,
+  to: Date,
+) {
+  return cards.flatMap(({ id: cardId, name, purchases }) =>
+    purchases
+      .filter(
+        ({ category, purchaseDate }) =>
+          !SYSTEM_KEYS_OUT_OF_TOTALS.includes(category?.key) &&
+          isInPeriod(purchaseDate, from, to),
+      )
+      .map((purchase) => ({
+        id: purchase.id,
+        date: purchase.purchaseDate,
+        description: purchase.description,
+        cents:
+          toCents(purchase.totalValue) * (purchase.kind === 'REFUND' ? -1 : 1),
+        categoryId: purchase.category?.id ?? null,
+        source: { type: 'CARD' as const, id: cardId, name },
+        installmentsCount: purchase.installmentsCount,
+      })),
+  );
 }
 
 // Totals (KTD4) ----------------------------------------------------------------

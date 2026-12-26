@@ -47,6 +47,7 @@ describe('TransactionsService', () => {
               transaction.userId === userId && transaction.id === transactionId,
           ) ?? null,
       ),
+      findManyByPeriod: jest.fn(async () => []),
       create: jest.fn(async (data) => data),
       update: jest.fn(async (_, data) => data),
       delete: jest.fn(async () => undefined),
@@ -178,5 +179,32 @@ describe('TransactionsService', () => {
       expect(validated).not.toHaveProperty('creditCardId');
       expect(validated).not.toHaveProperty('cardInvoiceMonth');
     }
+  });
+
+  it('finds by the days of São Paulo, both ends included', async () => {
+    // In UTC, 22h of the last day is already in the next month.
+    const rows = [
+      { id: 'before', date: new Date('2026-12-01T02:59:00.000Z') },
+      { id: 'first', date: new Date('2026-12-01T03:00:00.000Z') },
+      { id: 'last', date: new Date('2027-01-01T01:00:00.000Z') },
+      { id: 'after', date: new Date('2027-01-01T03:00:00.000Z') },
+    ];
+    transactionsRepository.findManyByPeriod.mockImplementation(
+      async (_userId, { from, to }) =>
+        rows.filter(({ date }) => date >= from && date < to),
+    );
+
+    const found = await service.findAllByPeriod(ANA, {
+      from: new Date('2026-12-01T00:00:00.000Z'),
+      to: new Date('2026-12-31T00:00:00.000Z'),
+      bankAccountId: 'nubank',
+      type: TransactionType.EXPENSE,
+    });
+
+    expect(found.map(({ id }) => id)).toEqual(['first', 'last']);
+    expect(transactionsRepository.findManyByPeriod).toHaveBeenCalledWith(
+      ANA,
+      expect.objectContaining({ bankAccountId: 'nubank', type: 'EXPENSE' }),
+    );
   });
 });

@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { formatDay, getTodayForApi, parseDay } from './days';
+import { formatDay, getTodayForApi, parseDay, readPeriod } from './days';
 
 // 22h on December 31 in São Paulo, already January 1 in UTC.
 const NEW_YEARS_EVE = new Date('2027-01-01T01:00:00.000Z');
@@ -41,5 +41,42 @@ describe('parseDay', () => {
   ])('refuses %p and names the field', (day) => {
     expect(() => parseDay('start_date', day)).toThrow(BadRequestException);
     expect(() => parseDay('start_date', day)).toThrow(/start_date/);
+  });
+});
+
+describe('readPeriod', () => {
+  const midnight = (day: string) => new Date(`${day}T00:00:00.000Z`);
+
+  it('covers both days sent', () => {
+    expect(
+      readPeriod({ from: '2026-12-20', to: '2026-12-26' }, NEW_YEARS_EVE),
+    ).toEqual({
+      from: midnight('2026-12-20'),
+      to: midnight('2026-12-26'),
+      period: {
+        from: '2026-12-20',
+        to: '2026-12-26',
+        today: '2026-12-31',
+        today_weekday: 'quinta-feira',
+      },
+    });
+  });
+
+  it('is the current month in São Paulo when no day is sent', () => {
+    expect(readPeriod({}, NEW_YEARS_EVE).period).toMatchObject({
+      from: '2026-12-01',
+      to: '2026-12-31',
+    });
+  });
+
+  it.each([
+    [{ from: '2026-12-01' }],
+    [{ to: '2026-12-01' }],
+    [{ from: '2026-12-02', to: '2026-12-01' }],
+    [{ from: '2026-02-30', to: '2026-12-01' }],
+    // The queries look two days ahead, and Prisma takes no year above 9999.
+    [{ from: '2026-12-01', to: '9999-12-30' }],
+  ])('refuses %p', (input) => {
+    expect(() => readPeriod(input)).toThrow(BadRequestException);
   });
 });

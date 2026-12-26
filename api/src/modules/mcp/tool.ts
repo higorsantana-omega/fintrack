@@ -22,7 +22,13 @@ export type Tool = {
 };
 
 const logger = new Logger('McpTool');
-const ajv = new Ajv({ allErrors: true, verbose: true, allowUnionTypes: true });
+const ajv = new Ajv({
+  allErrors: true,
+  verbose: true,
+  allowUnionTypes: true,
+  // Without it, 1.15 is refused by `multipleOf: 0.01`: the division is not exact.
+  multipleOfPrecision: 6,
+});
 
 /** What the MCP server registers for a tool. Call it once per tool: Ajv keeps every compiled schema. */
 export function prepareTool(tool: Tool) {

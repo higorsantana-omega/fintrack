@@ -21,7 +21,10 @@ describe('McpController', () => {
         { provide: UsersService, useValue: { getUserById } },
         { provide: AccessKeysRepository, useValue: { findOwnerByKeyHash } },
       ],
-    }).compile();
+    })
+      // The other groups of tools: these tests only call get_profile.
+      .useMocker(() => ({ tools: [] }))
+      .compile();
 
     app = module.createNestApplication();
     await app.init();

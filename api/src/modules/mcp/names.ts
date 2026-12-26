@@ -1,5 +1,14 @@
 import { BadRequestException } from '@nestjs/common';
+import { TransactionType } from '@prisma/client';
 import { isUUID } from 'class-validator';
+import { fromCents, toCents } from 'src/shared/calendar';
+import {
+  CARD_PAYMENT_CATEGORY_KEY,
+  DEBT_CATEGORY_KEY,
+  GOAL_CATEGORY_KEY,
+  LOAN_CATEGORY_KEY,
+  PRE_FINTRACK_CATEGORY_KEY,
+} from '../categories/categories.constants';
 import { getCategoryName } from '../categories/category-labels';
 import { ToolReply } from './tool';
 
@@ -20,6 +29,28 @@ const KINDS = {
   wishlist_item: { label: 'item', tool: 'save_wishlist_item' },
   wishlist_link: { label: 'link', tool: 'save_wishlist_link' },
   wishlist_price: { label: 'preço', tool: 'save_wishlist_link' },
+};
+
+// The site hides these categories: each one belongs to the records of a tool.
+const SYSTEM_CATEGORY_TOOLS: Record<TransactionType, Record<string, string>> = {
+  EXPENSE: {
+    [CARD_PAYMENT_CATEGORY_KEY]: 'pay_card_invoice',
+    [GOAL_CATEGORY_KEY]: 'add_goal_contribution',
+    [DEBT_CATEGORY_KEY]: 'pay_debt',
+    [LOAN_CATEGORY_KEY]: 'add_borrower_movement',
+    [PRE_FINTRACK_CATEGORY_KEY]: 'set_invoice_opening_adjustment',
+  },
+  INCOME: {
+    [GOAL_CATEGORY_KEY]: 'archive_goal',
+    [DEBT_CATEGORY_KEY]: 'save_debt',
+    [LOAN_CATEGORY_KEY]: 'add_borrower_movement',
+  },
+};
+
+const ACCOUNT_TYPES = {
+  CHECKING: 'conta corrente',
+  INVESTMENT: 'investimentos',
+  CASH: 'dinheiro físico',
 };
 
 const REFERENCE = new RegExp(`^(${Object.keys(KINDS).join('|')}):(.*)$`);
@@ -135,24 +166,65 @@ export function askIfNameExists(
   };
 }
 
-/** Categories under the names the site shows, ready for `findRecords`. */
+/** The accounts of `BankAccountsService.findAllByUserId`, by name, ready for `findRecords`. */
+export function toAccountRecords<
+  T extends {
+    id: string;
+    name: string;
+    type: keyof typeof ACCOUNT_TYPES;
+    currentBalance: number;
+  },
+>(accounts: T[]) {
+  return accounts
+    .map((account) => {
+      // The service adds up floats: 0.1 + 0.2 is not 0.3.
+      const currentBalance = fromCents(toCents(account.currentBalance));
+
+      return {
+        ...account,
+        currentBalance,
+        detail: `${
+          ACCOUNT_TYPES[account.type]
+        }, saldo de R$ ${currentBalance.toFixed(2)}`,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+}
+
+/**
+ * Categories under the names the site shows, in the order of the complete
+ * names, ready for `findRecords`. System ones are refused with the tool that
+ * writes in them, except `keptId`: the one the record being edited already has.
+ */
 export function toCategoryRecords<
   T extends {
     id: string;
     key: string | null;
     name: string;
     parentId: string | null;
+    type: TransactionType;
   },
->(categories: T[]) {
+>(categories: T[], keptId?: string) {
   const names = new Map(
     categories.map((category) => [category.id, getCategoryName(category)]),
   );
 
-  return categories.map((category) => ({
-    ...category,
-    name: names.get(category.id),
-    group: names.get(category.parentId),
-  }));
+  return categories
+    .map((category) => {
+      const tool =
+        category.id !== keptId &&
+        SYSTEM_CATEGORY_TOOLS[category.type][category.key];
+
+      return {
+        ...category,
+        name: names.get(category.id),
+        group: names.get(category.parentId),
+        unavailable: tool
+          ? `é do sistema: quem lança nela é ${tool}`
+          : undefined,
+      };
+    })
+    .sort((a, b) => getFullName(a).localeCompare(getFullName(b), 'pt-BR'));
 }
 
 function find(
@@ -227,18 +299,22 @@ function find(
     };
   }
 
+  const isUnavailable = (option: Option) => !isUsable(option);
   if (matches.length > 0) {
+    if (matches.some(isComplete)) {
+      return ask(`"${value}" serve para mais de um registro.`, matches);
+    }
+
+    const meant = own.filter(isUnavailable).filter(isComplete);
     return ask(
-      matches.some(isComplete)
-        ? `"${value}" serve para mais de um registro.`
+      meant.length > 0 && theirs.length === 0
+        ? explainUnavailable(meant)
         : `"${value}" não é um nome completo.`,
       matches,
     );
   }
 
-  const unavailable = match(
-    [...own, ...other].filter((option) => !isUsable(option)),
-  );
+  const unavailable = match([...own, ...other].filter(isUnavailable));
   if (unavailable.length > 0) {
     return { problem: explainUnavailable(unavailable) };
   }
@@ -288,12 +364,13 @@ function explainWrongKind(
 }
 
 function explainUnavailable(options: Option[]) {
-  return options
-    .map(
-      ({ kind, record }) =>
-        `"${record.name}" (${KINDS[kind].label}) ${record.unavailable}.`,
-    )
-    .join(' ');
+  const reasons = options.map(
+    ({ kind, record }) =>
+      `"${record.name}" (${KINDS[kind].label}) ${record.unavailable}.`,
+  );
+
+  // "Dívidas" exists as an expense and as an income.
+  return [...new Set(reasons)].join(' ');
 }
 
 const redirect = ({ kind, instead }: Lookup['confusedWith']) =>
@@ -301,8 +378,16 @@ const redirect = ({ kind, instead }: Lookup['confusedWith']) =>
 
 const isUsable = ({ record }: Option) => !record.unavailable;
 
-const getFullName = ({ name, group }: NamedRecord) =>
+/** The name that tells a subcategory apart: `group > name`. */
+export const getFullName = ({
+  name,
+  group,
+}: Pick<NamedRecord, 'name' | 'group'>) =>
   group ? `${group} > ${name}` : name;
+
+/** Whether a text contains what the person typed, whatever the accents and case. */
+export const includesText = (text: string, typed: string) =>
+  plain(text).includes(plain(typed));
 
 /** A name without what people type differently: accents, case and spaces. */
 const plain = (name: string) =>

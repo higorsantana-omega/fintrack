@@ -6,6 +6,6 @@ import { ValidateCategoryOwnershipService } from './validate-category-ownership.
 @Module({
   controllers: [CategoriesController],
   providers: [CategoriesService, ValidateCategoryOwnershipService],
-  exports: [ValidateCategoryOwnershipService],
+  exports: [CategoriesService, ValidateCategoryOwnershipService],
 })
 export class CategoriesModule {}

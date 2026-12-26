@@ -2,6 +2,8 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
 import { TransactionsRepository } from 'src/database/repositories/transactions.repositories';
+import { isInPeriod } from 'src/shared/calendar';
+import { addDays } from '../cards/card-calculations';
 import { ValidateBankAccountOwnershipService } from '../bank-accounts/validate-bank-account-ownership.service';
 import { ValidateCategoryOwnershipService } from '../categories/validate-category-ownership.service';
 import { TransactionType } from './entities/transaction.entity';
@@ -9,6 +11,13 @@ import { TransactionType } from './entities/transaction.entity';
 export type FindAllFilters = {
   month: number;
   year: number;
+  bankAccountId?: string;
+  type?: TransactionType;
+};
+
+export type PeriodFilters = {
+  from: Date;
+  to: Date;
   bankAccountId?: string;
   type?: TransactionType;
 };
@@ -43,6 +52,18 @@ export class TransactionsService {
       bankAccountId,
       type,
     });
+  }
+
+  /** The transactions between two calendar days, both included, newest first. */
+  async findAllByPeriod(userId: string, filters: PeriodFilters) {
+    const { from, to } = filters;
+    const transactions = await this.transactionsRepository.findManyByPeriod(
+      userId,
+      // A day in São Paulo ends up to 3 hours into the next one in UTC.
+      { ...filters, to: addDays(to, 2) },
+    );
+
+    return transactions.filter(({ date }) => isInPeriod(date, from, to));
   }
 
   findOne(id: number) {

@@ -3,6 +3,8 @@ import {
   askIfNameExists,
   findRecords,
   parseReference,
+  includesText,
+  toAccountRecords,
   toCategoryRecords,
   toReference,
 } from './names';
@@ -152,6 +154,19 @@ describe('findRecords', () => {
 
     it('prefers the record in use with the same name', () => {
       expect(findGoal('viagem', named(2, 'Viagem')).goal.id).toBe(uuid(2));
+    });
+
+    it('says why its complete name does not serve, next to the longer ones that would', () => {
+      expect(findGoal('viagem', named(2, 'Viagem 2027')).reply).toEqual({
+        status: 'needs_choice',
+        message: 'Nada foi feito. "Viagem" (meta) está arquivada.',
+        choices: [
+          {
+            field: 'goal',
+            candidates: [{ ref: `goal:${uuid(2)}`, name: 'Viagem 2027' }],
+          },
+        ],
+      });
     });
 
     it('leaves them out of the candidates', () => {
@@ -344,13 +359,15 @@ describe('findRecords', () => {
   });
 
   describe('categories', () => {
-    const categories = toCategoryRecords([
-      { id: uuid(1), key: 'donations', name: 'Donations', parentId: null },
-      { id: uuid(2), key: 'gifts', name: 'Gifts', parentId: uuid(1) },
-      { id: uuid(3), key: null, name: 'Natal', parentId: null },
-      { id: uuid(4), key: null, name: 'Presentes', parentId: uuid(3) },
-      { id: uuid(5), key: null, name: 'Ceia', parentId: uuid(3) },
-    ]);
+    const categories = toCategoryRecords(
+      [
+        { id: uuid(1), key: 'donations', name: 'Donations', parentId: null },
+        { id: uuid(2), key: 'gifts', name: 'Gifts', parentId: uuid(1) },
+        { id: uuid(3), key: null, name: 'Natal', parentId: null },
+        { id: uuid(4), key: null, name: 'Presentes', parentId: uuid(3) },
+        { id: uuid(5), key: null, name: 'Ceia', parentId: uuid(3) },
+      ].map((category) => ({ ...category, type: 'EXPENSE' as const })),
+    );
     const findCategory = (category: string) =>
       findRecords(
         { category },
@@ -379,6 +396,59 @@ describe('findRecords', () => {
         expect(findCategory(category).category.id).toBe(uuid(4));
       },
     );
+
+    it.each([
+      ['EXPENSE', 'card_payment', 'Fatura de cartão', 'pay_card_invoice'],
+      ['EXPENSE', 'goals', 'Metas', 'add_goal_contribution'],
+      ['INCOME', 'goals', 'Metas', 'archive_goal'],
+      ['EXPENSE', 'debts', 'Dívidas', 'pay_debt'],
+      ['INCOME', 'debts', 'Dívidas', 'save_debt'],
+      ['EXPENSE', 'loans', 'Empréstimos', 'add_borrower_movement'],
+      ['INCOME', 'loans', 'Empréstimos', 'add_borrower_movement'],
+      [
+        'EXPENSE',
+        'pre_fintrack',
+        'Compras antes do fintrack',
+        'set_invoice_opening_adjustment',
+      ],
+    ] as const)(
+      'refuses the %s system category %s and names its tool',
+      (type, key, name, tool) => {
+        const system = {
+          id: uuid(6),
+          key,
+          name: 'Stored',
+          parentId: null,
+          type,
+        };
+        const find = (keptId?: string) =>
+          findRecords(
+            { category: name },
+            {
+              category: {
+                kind: 'category',
+                records: toCategoryRecords([system], keptId),
+              },
+            },
+          );
+
+        expect(find().reply).toEqual({
+          status: 'refused',
+          message: `Nada foi feito. "${name}" (categoria) é do sistema: quem lança nela é ${tool}.`,
+        });
+        expect(find(uuid(6)).category.id).toBe(uuid(6));
+      },
+    );
+
+    it('comes in the order of the complete names', () => {
+      expect(categories.map(({ name }) => name)).toEqual([
+        'Doações',
+        'Presentes',
+        'Natal',
+        'Ceia',
+        'Presentes',
+      ]);
+    });
 
     it('returns every name, even above 20', () => {
       const records = Array.from({ length: 30 }, (_, index) =>
@@ -521,5 +591,35 @@ describe('parseReference', () => {
     expect(() => parse(`card_purchase:${uuid(1)}`)).toThrow(
       'é de compra no cartão, e o campo record_to_edit espera transação. A tool de compra no cartão é save_card_purchase.',
     );
+  });
+});
+
+describe('toAccountRecords', () => {
+  it('sorts by name, rounds the balance and tells the accounts apart', () => {
+    const account = { type: 'CHECKING' as const, initialBalance: 0 };
+
+    expect(
+      toAccountRecords([
+        { ...account, id: uuid(1), name: 'Nubank', currentBalance: 0.1 + 0.2 },
+        { ...account, id: uuid(2), name: 'Itaú', currentBalance: -1250.5 },
+      ]),
+    ).toEqual([
+      expect.objectContaining({
+        id: uuid(2),
+        currentBalance: -1250.5,
+        detail: 'conta corrente, saldo de R$ -1250.50',
+      }),
+      expect.objectContaining({ id: uuid(1), currentBalance: 0.3 }),
+    ]);
+  });
+});
+
+describe('includesText', () => {
+  it.each([
+    ['Almoço no Ítalo', 'almoco', true],
+    ['Almoço no Ítalo', 'ITALO', true],
+    ['Almoço no Ítalo', 'jantar', false],
+  ])('%p contains %p: %p', (text, typed, expected) => {
+    expect(includesText(text, typed)).toBe(expected);
   });
 });

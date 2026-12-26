@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import { FindAllFilters } from 'src/modules/transactions/transactions.service';
+import {
+  FindAllFilters,
+  PeriodFilters,
+} from 'src/modules/transactions/transactions.service';
 
 @Injectable()
 export class TransactionsRepository {
@@ -29,6 +32,17 @@ export class TransactionsRepository {
           },
         },
       },
+    });
+  }
+
+  /** Newest first. The id breaks ties, so that pages never repeat a row. */
+  async findManyByPeriod(
+    userId: string,
+    { from, to, bankAccountId, type }: PeriodFilters,
+  ) {
+    return this.prismaService.transaction.findMany({
+      where: { userId, bankAccountId, type, date: { gte: from, lt: to } },
+      orderBy: [{ date: 'desc' }, { id: 'asc' }],
     });
   }
 

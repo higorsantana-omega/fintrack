@@ -47,6 +47,43 @@ export async function createUser(app: INestApplication, name = 'Ana') {
   };
 }
 
+/** Fixes today, for the suites that count days. Undo it with `jest.useRealTimers()`. */
+export function setNow(instant: string) {
+  jest.useFakeTimers({
+    now: new Date(instant),
+    // Only the date is false: the server and the database need the real timers.
+    doNotFake: [
+      'hrtime',
+      'nextTick',
+      'performance',
+      'queueMicrotask',
+      'setImmediate',
+      'clearImmediate',
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+    ],
+  });
+}
+
+/** What the person does on the site: the same API, with the login and not the key. */
+export async function callSite(
+  app: INestApplication,
+  { accessToken }: { accessToken: string },
+  method: 'get' | 'post' | 'put' | 'delete',
+  path: string,
+  body?: object,
+) {
+  const response = await request(app.getHttpServer())
+    [method](path)
+    .auth(accessToken, { type: 'bearer' })
+    .send(body);
+  if (response.status >= 400) throw new Error(response.text);
+
+  return response.body;
+}
+
 /** One MCP message, still without a key: chain `.auth` or `.set`. */
 export function postMcp(
   app: INestApplication,
