@@ -8,5 +8,6 @@ import { BankAccountsModule } from '../bank-accounts/bank-accounts.module';
   imports: [BankAccountsModule],
   controllers: [GoalsController],
   providers: [GoalsService, ValidateGoalOwnershipService],
+  exports: [GoalsService],
 })
 export class GoalsModule {}

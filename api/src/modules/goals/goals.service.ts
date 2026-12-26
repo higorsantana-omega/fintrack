@@ -28,12 +28,14 @@ import {
 import { GOAL_CATEGORY_KEY } from '../categories/categories.constants';
 import {
   getEvolutionSeries,
+  getGoalPlanning,
   getGoalStatus,
   getGoalsSummary,
   getPendingMonths,
   getResolvedMonths,
   getSavedByMonthSeries,
   getTotalSaved,
+  getWithdrawalsByAccount,
 } from './goal-calculations';
 import {
   formatMonthKey,
@@ -139,6 +141,7 @@ export class GoalsService {
     return {
       ...this.toGoalView(goal, today),
       evolution: getEvolutionSeries(goal, today),
+      planning: getGoalPlanning(goal),
       resolvedMonths: getResolvedMonths(goal).map(formatMonthKey),
       history,
     };
@@ -249,16 +252,28 @@ export class GoalsService {
     }
   }
 
-  async archive(
-    userId: string,
-    goalId: string,
-    archiveGoalDto: ArchiveGoalDto,
-  ) {
+  /**
+   * What archiving with `returnMoney` would put back in each account, with the
+   * refusals of `archive`. Writes nothing.
+   */
+  async previewArchive(userId: string, goalId: string) {
     const goal = await this.validateGoalOwnershipService.validate(
       userId,
       goalId,
     );
     this.assertNotArchived(goal);
+
+    return getWithdrawalsByAccount(goal).sort((a, b) =>
+      a.bankAccountId.localeCompare(b.bankAccountId),
+    );
+  }
+
+  async archive(
+    userId: string,
+    goalId: string,
+    archiveGoalDto: ArchiveGoalDto,
+  ) {
+    await this.previewArchive(userId, goalId);
 
     const withdrawal = archiveGoalDto.returnMoney
       ? {

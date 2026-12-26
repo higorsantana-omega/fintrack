@@ -2,6 +2,7 @@ import {
   GoalSnapshot,
   GoalTransaction,
   getEvolutionSeries,
+  getGoalPlanning,
   getGoalStatus,
   getGoalsSummary,
   getPendingMonths,
@@ -485,5 +486,69 @@ describe('getGoalsSummary', () => {
     expect(
       getGoalsSummary([inProgress, scheduled, archived], day('2027-03-01')),
     ).toEqual({ monthlyContribution: 300, totalSaved: 300 });
+  });
+});
+
+// The examples of web/src/app/utils/goalPlanning.ts and of its Cypress suite.
+describe('getGoalPlanning', () => {
+  it('suggests 750 and projects 7,000 for a goal of 10,000 from January to December', () => {
+    const goal = makeGoal({ initialSaved: 1000 });
+
+    expect(getGoalPlanning(goal)).toEqual({
+      remainingMonths: 12,
+      suggestion: 750,
+      projection: 7000,
+      missing: 3000,
+    });
+  });
+
+  it('counts the February of a day-31 goal, due on the 28th', () => {
+    const goal = makeGoal({
+      targetAmount: 1000,
+      contributionDay: 31,
+      startDate: day('2027-02-15'),
+      endDate: day('2027-04-30'),
+      createdAt: new Date('2027-02-15T15:00:00.000Z'),
+    });
+
+    // A third of 1,000 goes up to the next cent, or the goal would fall short.
+    expect(getGoalPlanning(goal)).toEqual({
+      remainingMonths: 3,
+      suggestion: 333.34,
+      projection: 1500,
+      missing: 0,
+    });
+  });
+
+  it('leaves out the months already resolved and the ones before the goal existed', () => {
+    const goal = withTransactions(
+      makeGoal({
+        createdAt: new Date('2027-03-02T15:00:00.000Z'),
+        skippedMonths: [{ month: day('2027-04-01') }],
+      }),
+      (goal) => [contribution(goal, '2027-03-05', 2000)],
+    );
+
+    expect(getGoalPlanning(goal)).toEqual({
+      remainingMonths: 8,
+      suggestion: 1000,
+      projection: 6000,
+      missing: 4000,
+    });
+  });
+
+  it('suggests nothing more when the target was reached, and has no suggestion without months left', () => {
+    expect(getGoalPlanning(makeGoal({ initialSaved: 10000 }))).toMatchObject({
+      suggestion: 0,
+      missing: 0,
+    });
+    expect(
+      getGoalPlanning(makeGoal({ createdAt: new Date('2028-01-10T15:00Z') })),
+    ).toEqual({
+      remainingMonths: 0,
+      suggestion: null,
+      projection: 0,
+      missing: 10000,
+    });
   });
 });

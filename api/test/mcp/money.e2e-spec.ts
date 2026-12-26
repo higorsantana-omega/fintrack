@@ -120,6 +120,17 @@ describe('MCP tools for accounts, transactions, categories and spending', () => 
       'save_card_purchase',
       'save_recurring_charge',
       'cancel_recurring_charge',
+      'get_goals',
+      'save_goal',
+      'archive_goal',
+      'add_goal_contribution',
+      'resolve_goal_reminder',
+      'get_debts',
+      'save_debt',
+      'pay_debt',
+      'get_borrowers',
+      'save_borrower',
+      'add_borrower_movement',
     ]);
     for (const { title, description, inputSchema } of tools) {
       expect(title).toBeTruthy();

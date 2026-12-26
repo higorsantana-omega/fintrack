@@ -2,8 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { McpServer } from '@modelcontextprotocol/server';
 import { prepareTool } from './tool';
 import { AccountsTools } from './tools/accounts.tools';
+import { BorrowersTools } from './tools/borrowers.tools';
 import { CardsTools } from './tools/cards.tools';
 import { CategoriesTools } from './tools/categories.tools';
+import { DebtsTools } from './tools/debts.tools';
+import { GoalsTools } from './tools/goals.tools';
 import { ProfileTools } from './tools/profile.tools';
 import { TransactionsTools } from './tools/transactions.tools';
 
@@ -35,6 +38,9 @@ export class McpService {
     transactionsTools: TransactionsTools,
     categoriesTools: CategoriesTools,
     cardsTools: CardsTools,
+    goalsTools: GoalsTools,
+    debtsTools: DebtsTools,
+    borrowersTools: BorrowersTools,
   ) {
     this.tools = [
       ...profileTools.tools,
@@ -42,6 +48,9 @@ export class McpService {
       ...transactionsTools.tools,
       ...categoriesTools.tools,
       ...cardsTools.tools,
+      ...goalsTools.tools,
+      ...debtsTools.tools,
+      ...borrowersTools.tools,
     ].map(prepareTool);
   }
 

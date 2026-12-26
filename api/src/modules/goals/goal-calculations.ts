@@ -236,6 +236,35 @@ export function getGoalsSummary(goals: GoalSnapshot[], today: Date) {
   };
 }
 
+/** The arithmetic of web/src/app/utils/goalPlanning.ts, on what the API already has. */
+export function getGoalPlanning(goal: GoalSnapshot) {
+  const creationMonth = getCreationMonth(goal);
+  const resolved = new Set(getResolvedMonths(goal));
+  const remainingMonths = getPeriodMonths(goal).filter(
+    (monthKey) => monthKey >= creationMonth && !resolved.has(monthKey),
+  ).length;
+  const targetCents = toCents(goal.targetAmount);
+  const totalCents = getTotalSavedInCents(goal);
+  const projectionCents =
+    totalCents + toCents(goal.monthlyContribution) * remainingMonths;
+
+  let suggestion: number | null = null;
+  if (totalCents >= targetCents) {
+    suggestion = 0;
+  } else if (remainingMonths > 0) {
+    suggestion = fromCents(
+      Math.ceil((targetCents - totalCents) / remainingMonths),
+    );
+  }
+
+  return {
+    remainingMonths,
+    suggestion,
+    projection: fromCents(projectionCents),
+    missing: fromCents(Math.max(0, targetCents - projectionCents)),
+  };
+}
+
 /** Contributions grouped by the account they came from, for the withdrawal. */
 export function getWithdrawalsByAccount(goal: GoalSnapshot): Withdrawal[] {
   const centsByAccount = new Map<string, number>();
