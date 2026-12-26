@@ -301,6 +301,18 @@ export function getChargesToMaterialize(
   return getChargeDates(rule, rule.materializedThrough, today);
 }
 
+/** The first charge after today, or none once the rule is cancelled. */
+export function getNextChargeDate(
+  rule: RecurringChargeRule,
+  today: Date,
+): Date | undefined {
+  const after =
+    rule.materializedThrough > today ? rule.materializedThrough : today;
+
+  // Two charges are never more than 31 days apart.
+  return getChargeDates(rule, after, addDays(after, 31))[0];
+}
+
 /** Charges not yet turned into purchases whose invoice is due up to the month. */
 export function getForecasts(
   card: CardSnapshot,
@@ -686,4 +698,30 @@ export function getReopenedInvoices(
         hasBalanceToPay(invoice) && before[index].balance <= 0,
     )
     .map(({ month, balance, dueDate }) => ({ month, balance, dueDate }));
+}
+
+/** Invoices whose balance differs between two versions of the same card, by month. */
+export function getChangedInvoices(
+  before: CardSnapshot,
+  after: CardSnapshot,
+  today: Date,
+) {
+  const months = [before, after].flatMap(({ purchases, payments }) => [
+    ...purchases.flatMap(({ installments }) =>
+      installments.map(({ invoiceMonth }) => getMonthKey(invoiceMonth)),
+    ),
+    ...payments
+      .filter(({ cardInvoiceMonth }) => cardInvoiceMonth)
+      .map(({ cardInvoiceMonth }) => getMonthKey(cardInvoiceMonth)),
+  ]);
+  const openMonth = getInvoiceMonth(before.cycles, today);
+  const range = {
+    fromMonth: Math.min(openMonth, ...months),
+    toMonth: Math.max(openMonth, ...months),
+  };
+  const next = getInvoices(after, today, range);
+
+  return getInvoices(before, today, range)
+    .map((invoice, index) => ({ before: invoice, after: next[index] }))
+    .filter((pair) => pair.before.balance !== pair.after.balance);
 }

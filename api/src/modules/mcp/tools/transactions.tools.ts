@@ -31,6 +31,7 @@ import {
   includesText,
   parseReference,
   toAccountRecords,
+  toCardRecords,
   toCategoryRecords,
   toReference,
 } from '../names';
@@ -199,12 +200,7 @@ Se a pessoa não disse a conta, pergunte. Devolve o registro com a referência. 
           // Only an expense could have been paid with a card.
           confusedWith: input.type === 'EXPENSE' && {
             kind: 'card',
-            records: cards.map(({ id, name, archivedAt, cycles }) => ({
-              id,
-              name,
-              detail: `vence dia ${cycles[cycles.length - 1].dueDay}`,
-              unavailable: archivedAt && 'está arquivado',
-            })),
+            records: toCardRecords(cards),
             instead: 'save_card_purchase',
           },
         },

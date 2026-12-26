@@ -1,7 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Category } from '@prisma/client';
 import { CategoriesRepository } from 'src/database/repositories/categories.repositories';
-import { MONTH_PATTERN } from 'src/pipes/ParseMonthPipe';
 import {
   formatMonthKey,
   getMonthKey,
@@ -25,6 +24,7 @@ import {
   amountField,
   colorField,
   isEdit,
+  monthField,
   nameField,
   pageFields,
   periodFields,
@@ -46,12 +46,6 @@ const DEFAULT_ICON = 'ellipsis';
 const typeField = (description: string) => ({
   type: 'string',
   enum: ['EXPENSE', 'INCOME'],
-  description,
-});
-
-const monthField = (description: string) => ({
-  type: 'string',
-  pattern: MONTH_PATTERN.source,
   description,
 });
 

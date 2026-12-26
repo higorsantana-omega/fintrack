@@ -10,6 +10,7 @@ import {
   getCardsSummary,
   getChargeDates,
   getCategoryTotals,
+  getChangedInvoices,
   getChargesToMaterialize,
   getCycleChangeMonth,
   getDefaultInvoiceMonth,
@@ -19,6 +20,7 @@ import {
   getInvoiceMonth,
   getInvoices,
   getLimit,
+  getNextChargeDate,
   getReminderInvoices,
   getReopenedInvoices,
   splitInstallmentValues,
@@ -515,6 +517,25 @@ describe('recurring charges', () => {
     expect(getLimit(after).used).toBe(55);
   });
 
+  it('finds the next charge after today, even when the first one is far ahead', () => {
+    const lastDay = netflix({
+      firstChargeDate: day('2027-01-31'),
+      materializedThrough: day('2027-01-30'),
+    });
+    expect(getNextChargeDate(lastDay, day('2026-10-20'))).toEqual(
+      day('2027-01-31'),
+    );
+
+    const charged = { ...lastDay, materializedThrough: day('2027-01-31') };
+    expect(getNextChargeDate(charged, day('2027-01-31'))).toEqual(
+      day('2027-02-28'),
+    );
+    // The longest wait between two charges: 31 days.
+    expect(getNextChargeDate(charged, day('2027-02-28'))).toEqual(
+      day('2027-03-31'),
+    );
+  });
+
   it('charges on the last day of shorter months, and a cancelled rule stops on the cancellation date', () => {
     const monthEnd = netflix({
       firstChargeDate: day('2027-01-31'),
@@ -788,6 +809,61 @@ describe('getReopenedInvoices', () => {
     });
 
     expect(getReopenedInvoices(card, today, withoutItau)).toEqual([]);
+  });
+});
+
+describe('getChangedInvoices', () => {
+  const today = day('2026-10-20');
+  const listChanges = (before: CardSnapshot, after: CardSnapshot) =>
+    getChangedInvoices(before, after, today).map((pair) => [
+      formatMonthKey(pair.before.month),
+      pair.before.balance,
+      pair.after.balance,
+    ]);
+
+  it('shows an invoice that owed 40 and owes 100 without its partial payment', () => {
+    const card = makeCard({
+      purchases: [purchase('2026-09', 100), purchase('2026-10', 30)],
+      payments: [payment('2026-09', 60)],
+    });
+
+    expect(listChanges(card, { ...card, payments: [] })).toEqual([
+      ['2026-09', 40, 100],
+    ]);
+  });
+
+  it('shows the credit that a cheaper purchase moves to the next invoices', () => {
+    const card = makeCard({
+      purchases: [purchase('2026-09', 300), purchase('2026-10', 150)],
+      payments: [payment('2026-09', 300)],
+    });
+    const cheaper = {
+      ...card,
+      purchases: [purchase('2026-09', 100), card.purchases[1]],
+    };
+
+    // The 200 left over in September pay October, and 50 are left for November.
+    expect(listChanges(card, cheaper)).toEqual([
+      ['2026-09', 0, -200],
+      ['2026-10', 150, -50],
+      ['2026-11', 0, -50],
+    ]);
+  });
+
+  it('reaches the months that only one of the two versions has', () => {
+    const card = makeCard({ purchases: [purchase('2026-08', 90)] });
+    const moved = { ...card, purchases: [purchase('2027-03', 90)] };
+
+    expect(listChanges(card, moved)).toEqual([
+      ['2026-08', 90, 0],
+      ['2027-03', 0, 90],
+    ]);
+  });
+
+  it('lists nothing when no balance changes', () => {
+    const card = makeCard({ purchases: [purchase('2026-09', 300)] });
+
+    expect(listChanges(card, { ...card })).toEqual([]);
   });
 });
 

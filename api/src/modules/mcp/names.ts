@@ -191,6 +191,26 @@ export function toAccountRecords<
     .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 }
 
+/** Cards by name, ready for `findRecords`. An archived one takes no write. */
+export function toCardRecords<
+  T extends {
+    id: string;
+    name: string;
+    archivedAt: Date | null;
+    cycles: { dueDay: number }[];
+  },
+>(cards: T[]) {
+  return cards
+    .map((card) => ({
+      ...card,
+      detail: `vence dia ${card.cycles[card.cycles.length - 1].dueDay}${
+        card.archivedAt ? ', arquivado' : ''
+      }`,
+      unavailable: card.archivedAt ? 'está arquivado' : undefined,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+}
+
 /**
  * Categories under the names the site shows, in the order of the complete
  * names, ready for `findRecords`. System ones are refused with the tool that

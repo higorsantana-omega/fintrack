@@ -7,6 +7,8 @@ import { McpController } from './mcp.controller';
 import { McpService } from './mcp.service';
 import { ProfileTools } from './tools/profile.tools';
 
+jest.mock('src/config/env', () => ({ env: { jwtSecret: 'test-secret' } }));
+
 describe('McpController', () => {
   const findOwnerByKeyHash = jest.fn();
   const getUserById = jest.fn();

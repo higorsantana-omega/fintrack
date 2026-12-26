@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { MONTH_PATTERN } from 'src/pipes/ParseMonthPipe';
 import {
   CategoryGroupSeed,
   EXPENSE_CATEGORY_TREE,
@@ -42,6 +43,12 @@ export const amountField = (description: string) => ({
 export const dayField = (description: string) => ({
   type: 'string',
   pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+  description,
+});
+
+export const monthField = (description: string) => ({
+  type: 'string',
+  pattern: MONTH_PATTERN.source,
   description,
 });
 

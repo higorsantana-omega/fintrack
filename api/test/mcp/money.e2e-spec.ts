@@ -112,6 +112,14 @@ describe('MCP tools for accounts, transactions, categories and spending', () => 
       'set_category_budget',
       'get_category_summary',
       'get_spending',
+      'get_cards',
+      'save_card',
+      'archive_card',
+      'pay_card_invoice',
+      'set_invoice_opening_adjustment',
+      'save_card_purchase',
+      'save_recurring_charge',
+      'cancel_recurring_charge',
     ]);
     for (const { title, description, inputSchema } of tools) {
       expect(title).toBeTruthy();
