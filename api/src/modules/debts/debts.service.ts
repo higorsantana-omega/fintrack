@@ -150,14 +150,21 @@ export class DebtsService {
     };
   }
 
-  /** Debts with an installment in reminder (R21), the nearest due date first. */
-  async findReminders(userId: string) {
+  /**
+   * Debts with an installment in reminder (R21), the nearest due date first.
+   * With `until`, the installments due up to that day.
+   */
+  async findReminders(userId: string, until?: Date) {
     const today = getToday();
     const debts = await this.debtsRepository.findOpenByUserId(userId);
 
     return debts
       .flatMap((debt) => {
-        const { installments, reminderNumbers } = getDebtState(debt, today);
+        const { installments, reminderNumbers } = getDebtState(
+          debt,
+          today,
+          until,
+        );
         const due = installments.filter(({ number }) =>
           reminderNumbers.includes(number),
         );

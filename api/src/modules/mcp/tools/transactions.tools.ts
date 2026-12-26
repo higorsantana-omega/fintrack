@@ -91,6 +91,7 @@ Não use para:
 - pagar parcela de dívida ou financiamento: pay_debt
 - guardar dinheiro em uma meta: add_goal_contribution
 - emprestar a alguém, ou receber de volta: add_borrower_movement
+- comprar algo que está na lista de desejos: purchase_wishlist_item
 - passar dinheiro entre contas da própria pessoa ("passei 500 do nubank pro inter"): o fintrack não tem transferência. Diga isso e não lance nada, a menos que a pessoa peça depois de saber.
 - conta fixa fora do cartão ("pago 100 de luz todo mês"): o fintrack não repete lançamentos. Diga isso e não lance nada, a menos que a pessoa peça depois de saber.
 Para corrigir o que já foi lançado, use action=edit com a referência que a gravação devolveu. Só mudam os campos enviados. Pagamentos, aportes e empréstimos já lançados também são corrigidos aqui.
@@ -316,7 +317,12 @@ Se a pessoa não disse a conta, pergunte. Devolve o registro com a referência. 
 }
 
 /** The record a transaction pays or feeds: changing the money changes it too. */
-function getLink(transaction: Transaction) {
+export function getLink(
+  transaction: Pick<
+    Transaction,
+    'creditCardId' | 'goalId' | 'debtId' | 'borrowerId'
+  >,
+) {
   if (transaction.creditCardId) return 'fatura de cartão';
   if (transaction.goalId) return 'meta';
   if (transaction.debtId) return 'dívida';

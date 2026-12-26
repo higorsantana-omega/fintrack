@@ -8,7 +8,9 @@ import { CategoriesTools } from './tools/categories.tools';
 import { DebtsTools } from './tools/debts.tools';
 import { GoalsTools } from './tools/goals.tools';
 import { ProfileTools } from './tools/profile.tools';
+import { RemindersTools } from './tools/reminders.tools';
 import { TransactionsTools } from './tools/transactions.tools';
+import { WishlistTools } from './tools/wishlist.tools';
 
 // Claude on the web and on the desktop never shows this to the model: a rule it
 // cannot work without also goes in the description of the tool it is about.
@@ -17,7 +19,8 @@ const INSTRUCTIONS = `O fintrack guarda as finanças pessoais de quem está na c
 Qual tool usar:
 - Gasto ou receita em conta: save_transaction. Compra no cartão: save_card_purchase.
 - Pagou fatura: pay_card_invoice. Pagou parcela: pay_debt. Guardou para uma meta: add_goal_contribution. Emprestou ou recebeu de volta: add_borrower_movement. Esses casos nunca são save_transaction.
-- "Quanto gastei": get_spending. "Quanto entrou": list_transactions. Limite do mês: get_category_summary.
+- "Quanto gastei": get_spending. "Quanto entrou": list_transactions. Limite do mês: get_category_summary. "O que tenho para pagar": get_reminders.
+- Quer comprar: save_wishlist_item. Comprou algo da lista de desejos: purchase_wishlist_item.
 
 O fintrack não faz transferência entre contas da própria pessoa, resgate parcial de meta, conta fixa fora do cartão nem lembrete livre. Diga isso e não lance outra coisa no lugar sem a pessoa concordar.
 
@@ -41,6 +44,8 @@ export class McpService {
     goalsTools: GoalsTools,
     debtsTools: DebtsTools,
     borrowersTools: BorrowersTools,
+    wishlistTools: WishlistTools,
+    remindersTools: RemindersTools,
   ) {
     this.tools = [
       ...profileTools.tools,
@@ -51,6 +56,8 @@ export class McpService {
       ...goalsTools.tools,
       ...debtsTools.tools,
       ...borrowersTools.tools,
+      ...wishlistTools.tools,
+      ...remindersTools.tools,
     ].map(prepareTool);
   }
 

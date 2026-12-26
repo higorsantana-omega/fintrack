@@ -97,7 +97,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const addDays = (date: Date, days: number) =>
   new Date(date.getTime() + days * DAY_MS);
 
-const daysBetween = (from: Date, to: Date) =>
+export const daysBetween = (from: Date, to: Date) =>
   Math.round((to.getTime() - from.getTime()) / DAY_MS);
 
 // Dates (KTD3) ---------------------------------------------------------------
@@ -135,12 +135,27 @@ function getVersionDates(
   };
 }
 
+// Each closing needs the one before it, so walking years of invoices without
+// this would redo the whole chain for every month. Cycles never change once loaded.
+const closingDates = new WeakMap<CardCycle[], Map<number, Date>>();
+
+function getClosingDate(cycles: CardCycle[], monthKey: number): Date {
+  if (!closingDates.has(cycles)) closingDates.set(cycles, new Map());
+
+  const known = closingDates.get(cycles);
+  if (!known.has(monthKey)) {
+    known.set(monthKey, calculateClosingDate(cycles, monthKey));
+  }
+
+  return known.get(monthKey);
+}
+
 /**
  * Step 5 of KTD3: a closing that does not land after the previous month's
  * closing moves to the day after it. Within one version closings always
  * grow, so only months from the second version on need the comparison.
  */
-function getClosingDate(cycles: CardCycle[], monthKey: number): Date {
+function calculateClosingDate(cycles: CardCycle[], monthKey: number): Date {
   const secondVersion = sortCycles(cycles)[1];
   const { closingDate } = getVersionDates(
     getCycleForMonth(cycles, monthKey),
@@ -523,6 +538,44 @@ export function getReminderInvoices(card: CardSnapshot, today: Date) {
       (invoice.status === 'CLOSED' &&
         daysBetween(today, invoice.dueDate) <= REMINDER_DAYS_BEFORE_DUE),
   );
+}
+
+/**
+ * Invoices of any status with something to pay, forecast included, due up to
+ * the day. `balance` leaves out the credit that earlier forecasts will use.
+ */
+export function getInvoicesDueUntil(
+  card: CardSnapshot,
+  today: Date,
+  until: Date,
+) {
+  if (card.archivedAt) return [];
+
+  // `getInvoices` carries the credit as if no forecast had used it.
+  let usedCreditCents = 0;
+
+  return getInvoices(card, today, {
+    // A card with only forecasts has no month with entries to start from.
+    fromMonth: Math.min(
+      getMonthKey(today),
+      ...getTotalsByMonth(card, () => false).keys(),
+    ),
+    toMonth: getMonthKey(until),
+  })
+    .map((invoice) => {
+      const balanceCents = toCents(invoice.balance) + usedCreditCents;
+      const creditLeftCents = Math.max(
+        0,
+        -(balanceCents + toCents(invoice.forecast)),
+      );
+      usedCreditCents = toCents(invoice.creditOut) - creditLeftCents;
+
+      return { ...invoice, balance: fromCents(balanceCents) };
+    })
+    .filter(
+      ({ dueDate, balance, forecast }) =>
+        dueDate <= until && toCents(balance) + toCents(forecast) > 0,
+    );
 }
 
 /**

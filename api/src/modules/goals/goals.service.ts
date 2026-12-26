@@ -85,13 +85,17 @@ export class GoalsService {
     };
   }
 
-  async findReminders(userId: string) {
+  /** Months without a contribution due up to today, or up to `until`. */
+  async findReminders(userId: string, until?: Date) {
     const today = getToday();
     const goals = await this.goalsRepository.findManyByUserId(userId);
 
     return goals
       .flatMap((goal) =>
-        getPendingMonths(goal, today).map((monthKey) => ({ goal, monthKey })),
+        getPendingMonths(goal, today, until).map((monthKey) => ({
+          goal,
+          monthKey,
+        })),
       )
       .sort(
         (a, b) =>

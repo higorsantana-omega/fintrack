@@ -13,5 +13,6 @@ import { WishlistService } from './wishlist.service';
     ValidateWishlistListOwnershipService,
     ValidateWishlistItemOwnershipService,
   ],
+  exports: [WishlistService],
 })
 export class WishlistModule {}

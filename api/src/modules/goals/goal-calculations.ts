@@ -112,18 +112,34 @@ export function getResolvedMonths(goal: GoalSnapshot) {
   return getPeriodMonths(goal).filter((monthKey) => resolved.has(monthKey));
 }
 
-export function getPendingMonths(goal: GoalSnapshot, today: Date) {
-  if (getGoalStatus(goal, today).status !== 'IN_PROGRESS') return [];
+/**
+ * The months due up to `until`. The status is today's, so a goal that ends
+ * before it stays. Months still ahead stop once the ones listed reach the target.
+ */
+export function getPendingMonths(
+  goal: GoalSnapshot,
+  today: Date,
+  until = today,
+) {
+  const { status } = getGoalStatus(goal, today);
+  if (status === 'ARCHIVED' || status === 'COMPLETED') return [];
 
   const creationMonth = getCreationMonth(goal);
   const resolved = new Set(getResolvedMonths(goal));
+  const missingCents = toCents(goal.targetAmount) - getTotalSavedInCents(goal);
 
-  return getPeriodMonths(goal).filter(
-    (monthKey) =>
-      monthKey >= creationMonth &&
-      !resolved.has(monthKey) &&
-      today >= getDayInMonth(monthKey, goal.contributionDay),
-  );
+  return getPeriodMonths(goal)
+    .filter(
+      (monthKey) =>
+        monthKey >= creationMonth &&
+        !resolved.has(monthKey) &&
+        until >= getDayInMonth(monthKey, goal.contributionDay),
+    )
+    .filter(
+      (monthKey, index) =>
+        today >= getDayInMonth(monthKey, goal.contributionDay) ||
+        toCents(goal.monthlyContribution) * index < missingCents,
+    );
 }
 
 export function getEvolutionSeries(

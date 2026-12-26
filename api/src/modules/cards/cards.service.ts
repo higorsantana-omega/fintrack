@@ -52,6 +52,7 @@ import {
   getInvoiceDates,
   getInvoiceMonth,
   getInvoices,
+  getInvoicesDueUntil,
   isWithinDateWindow,
   getLimit,
   getReminderInvoices,
@@ -124,6 +125,43 @@ export class CardsService {
         status: invoice.status,
         lastPaymentBankAccountId: this.getLastPaymentBankAccountId(card),
       }));
+  }
+
+  /**
+   * Invoices with something to pay and recurring charges still to come, of the
+   * non-archived cards, up to a day. The forecast of an invoice already has
+   * its charges, so the two lists never add up.
+   */
+  async findDueUntil(userId: string, until: Date) {
+    const today = getToday();
+    const cards = await this.loadCards(userId, today);
+
+    return {
+      invoices: cards.flatMap((card) =>
+        getInvoicesDueUntil(card, today, until).map((invoice) => ({
+          cardId: card.id,
+          cardName: card.name,
+          month: formatMonthKey(invoice.month),
+          balance: invoice.balance,
+          forecast: invoice.forecast,
+          dueDate: toNoonUtc(invoice.dueDate),
+          status: invoice.status,
+        })),
+      ),
+      charges: cards.flatMap((card) =>
+        getForecasts(card, today, getInvoiceMonth(card.cycles, until))
+          .filter(({ date }) => date <= until)
+          .map(({ recurringChargeId, date, value }) => ({
+            recurringChargeId,
+            description: card.recurringCharges.find(
+              ({ id }) => id === recurringChargeId,
+            ).description,
+            cardName: card.name,
+            value,
+            date: toNoonUtc(date),
+          })),
+      ),
+    };
   }
 
   async findOne(userId: string, cardId: string) {

@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { TransactionType } from '@prisma/client';
 import { isUUID } from 'class-validator';
 import { fromCents, toCents } from 'src/shared/calendar';
+import { plain } from 'src/shared/text';
 import {
   CARD_PAYMENT_CATEGORY_KEY,
   DEBT_CATEGORY_KEY,
@@ -408,16 +409,6 @@ export const getFullName = ({
 /** Whether a text contains what the person typed, whatever the accents and case. */
 export const includesText = (text: string, typed: string) =>
   plain(text).includes(plain(typed));
-
-/** A name without what people type differently: accents, case and spaces. */
-const plain = (name: string) =>
-  name
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/\s*>\s*/g, ' > ')
-    .replace(/\s+/g, ' ')
-    .trim();
 
 function toCandidates(options: Option[]) {
   // Cutting the categories would hide the right one: they are about 80.

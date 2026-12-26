@@ -1459,7 +1459,7 @@ const toInvoiceReply = (invoice: Invoice) => ({
   forecast: invoice.forecast || undefined,
 });
 
-const toChangedInvoiceReplies = (
+export const toChangedInvoiceReplies = (
   before: CardSnapshot,
   after: CardSnapshot,
   today: Date,

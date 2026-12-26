@@ -19,6 +19,7 @@ import {
   getInvoiceDates,
   getInvoiceMonth,
   getInvoices,
+  getInvoicesDueUntil,
   getLimit,
   getNextChargeDate,
   getReminderInvoices,
@@ -620,6 +621,120 @@ describe('reminders', () => {
     });
 
     expect(getReminderInvoices(card, day('2026-10-11'))).toEqual([]);
+  });
+
+  describe('up to a day', () => {
+    const today = day('2026-10-13');
+    const netflix: RecurringChargeRule = {
+      id: 'netflix',
+      value: 55,
+      firstChargeDate: day('2026-11-20'),
+      materializedThrough: day('2026-11-19'),
+      cancelledAt: null,
+    };
+    const list = (card: CardSnapshot, until: string) =>
+      getInvoicesDueUntil(card, today, day(until)).map((invoice) => [
+        formatMonthKey(invoice.month),
+        invoice.status,
+        invoice.balance,
+        invoice.forecast,
+      ]);
+
+    it('has the overdue, the open and the future invoices due up to the day, and no paid one', () => {
+      const card = makeCard({
+        purchases: [
+          purchase('2026-09', 30),
+          purchase('2026-10', 100),
+          purchase('2026-11', 200),
+          purchase('2026-12', 300),
+        ],
+        payments: [payment('2026-09', 30)],
+      });
+
+      expect(list(card, '2026-10-13')).toEqual([
+        ['2026-10', 'OVERDUE', 100, 0],
+      ]);
+      expect(list(card, '2026-11-09')).toEqual([
+        ['2026-10', 'OVERDUE', 100, 0],
+      ]);
+      expect(list(card, '2026-12-10')).toEqual([
+        ['2026-10', 'OVERDUE', 100, 0],
+        ['2026-11', 'OPEN', 200, 0],
+        ['2026-12', 'FUTURE', 300, 0],
+      ]);
+    });
+
+    it('has every invoice with only a forecast, even on a card with no purchase yet', () => {
+      const card = makeCard({ recurringCharges: [netflix] });
+
+      expect(list(card, '2027-02-28')).toEqual([
+        ['2026-12', 'FUTURE', 0, 55],
+        ['2027-01', 'FUTURE', 0, 55],
+        ['2027-02', 'FUTURE', 0, 55],
+      ]);
+    });
+
+    it('leaves out a credit bigger than the forecast, and archived cards', () => {
+      const credit = makeCard({
+        purchases: [purchase('2026-12', 80, 'REFUND')],
+        recurringCharges: [netflix],
+      });
+      const archived = makeCard({
+        archivedAt: new Date('2026-10-01T12:00:00Z'),
+        purchases: [purchase('2026-10', 100)],
+      });
+
+      expect(list(credit, '2026-12-31')).toEqual([]);
+      expect(list(archived, '2026-12-31')).toEqual([]);
+    });
+
+    it('spends a credit once over the months ahead', () => {
+      const refund = purchase('2026-12', 100, 'REFUND');
+      const recurringCharges = [{ ...netflix, value: 40 }];
+      const onlyCharges = makeCard({ purchases: [refund], recurringCharges });
+      const withPurchase = makeCard({
+        purchases: [
+          refund,
+          purchase('2026-12', 60),
+          purchase('2027-01', 60),
+          purchase('2027-02', 60),
+        ],
+        recurringCharges,
+      });
+
+      // The credit pays 40 in December, 40 in January and 20 in February.
+      expect(list(onlyCharges, '2027-03-31')).toEqual([
+        ['2027-02', 'FUTURE', -20, 40],
+        ['2027-03', 'FUTURE', 0, 40],
+      ]);
+      // The whole credit goes in December.
+      expect(list(withPurchase, '2027-02-28')).toEqual([
+        ['2027-01', 'FUTURE', 60, 40],
+        ['2027-02', 'FUTURE', 60, 40],
+      ]);
+    });
+
+    it('takes about twice the work for twice the months, on a card that changed its days', () => {
+      const countReads = (until: string) => {
+        let reads = 0;
+        const cycles = [cycle(3, 10), cycle(10, 17, '2026-11')].map(
+          ({ effectiveFrom, ...days }) => ({
+            ...days,
+            get effectiveFrom() {
+              reads++;
+              return effectiveFrom;
+            },
+          }),
+        );
+        list(makeCard({ cycles, recurringCharges: [netflix] }), until);
+
+        return reads;
+      };
+
+      expect(countReads('2036-10-13')).toBeLessThan(
+        3 * countReads('2031-10-13'),
+      );
+    });
   });
 });
 

@@ -253,6 +253,89 @@ describe('getPendingMonths', () => {
     expect(getPendingMonths(archived, day('2027-05-10'))).toEqual([]);
     expect(getPendingMonths(ended, day('2027-05-10'))).toEqual([]);
   });
+
+  describe('up to a day', () => {
+    const today = day('2027-03-12');
+    const until = (goal: GoalSnapshot, last: string) =>
+      months(getPendingMonths(goal, today, day(last)));
+
+    it('adds the months that fall due up to the day, that day included', () => {
+      const goal = withTransactions(
+        makeGoal({ contributionDay: 10 }),
+        (goal) => [
+          contribution(goal, '2027-01-10', 500),
+          contribution(goal, '2027-04-02', 500),
+        ],
+      );
+
+      expect(until(goal, '2027-05-09')).toEqual(['2027-02', '2027-03']);
+      expect(until(goal, '2027-05-10')).toEqual([
+        '2027-02',
+        '2027-03',
+        '2027-05',
+      ]);
+    });
+
+    it('keeps the months of a goal that ends before the day', () => {
+      const goal = makeGoal({
+        contributionDay: 10,
+        endDate: day('2027-04-30'),
+      });
+
+      expect(until(goal, '2027-12-31')).toEqual([
+        '2027-01',
+        '2027-02',
+        '2027-03',
+        '2027-04',
+      ]);
+    });
+
+    it('has a goal that starts before the day, and none that is over today', () => {
+      const scheduled = makeGoal({
+        contributionDay: 10,
+        startDate: day('2027-04-01'),
+      });
+      const archived = makeGoal({ archivedAt: new Date('2027-03-01T12:00Z') });
+      const ended = makeGoal({ endDate: day('2027-03-11') });
+
+      expect(until(scheduled, '2027-05-31')).toEqual(['2027-04', '2027-05']);
+      expect(until(archived, '2027-05-31')).toEqual([]);
+      expect(until(ended, '2027-05-31')).toEqual([]);
+    });
+
+    it('stops when the contributions listed reach the target, and keeps every overdue one', () => {
+      const makeAlmostThere = (contributions: [string, number][]) =>
+        withTransactions(
+          makeGoal({
+            contributionDay: 10,
+            targetAmount: 1000,
+            monthlyContribution: 300,
+          }),
+          (goal) =>
+            contributions.map(([date, value]) =>
+              contribution(goal, date, value),
+            ),
+        );
+      const upToDate = makeAlmostThere([
+        ['2027-01-10', 100],
+        ['2027-02-10', 200],
+        ['2027-03-10', 100],
+      ]);
+      const oneOverdue = makeAlmostThere([
+        ['2027-01-10', 350],
+        ['2027-02-10', 350],
+      ]);
+      const allOverdue = makeAlmostThere([['2026-12-10', 700]]);
+
+      expect(until(upToDate, '2027-12-31')).toEqual(['2027-04', '2027-05']);
+      expect(until(oneOverdue, '2027-12-31')).toEqual(['2027-03']);
+      expect(until(allOverdue, '2027-12-31')).toEqual([
+        '2027-01',
+        '2027-02',
+        '2027-03',
+      ]);
+    });
+  });
 });
 
 describe('getTotalSaved', () => {

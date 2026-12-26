@@ -131,6 +131,13 @@ describe('MCP tools for accounts, transactions, categories and spending', () => 
       'get_borrowers',
       'save_borrower',
       'add_borrower_movement',
+      'get_wishlist',
+      'save_wishlist',
+      'save_wishlist_item',
+      'set_wishlist_item_status',
+      'purchase_wishlist_item',
+      'save_wishlist_link',
+      'get_reminders',
     ]);
     for (const { title, description, inputSchema } of tools) {
       expect(title).toBeTruthy();

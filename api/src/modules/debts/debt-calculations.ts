@@ -62,7 +62,7 @@ export type DebtState = {
   /** Month of the last open installment, as YYYY-MM. */
   endsIn: string | null;
   status: DebtStatus;
-  /** Open installments due in 5 days or less, overdue ones included. */
+  /** Open installments due up to the last reminder day (in 5 days), overdue ones included. */
   reminderNumbers: number[];
   shortcuts: {
     currentMonth: number[];
@@ -186,9 +186,12 @@ function getInstallmentState(
   return dueDate < today ? 'OVERDUE' : 'OPEN';
 }
 
-export function getDebtState(debt: DebtSnapshot, today: Date): DebtState {
+export function getDebtState(
+  debt: DebtSnapshot,
+  today: Date,
+  lastReminderDay = addDays(today, REMINDER_DAYS_BEFORE_DUE),
+): DebtState {
   const currentMonth = getMonthKey(today);
-  const lastReminderDay = addDays(today, REMINDER_DAYS_BEFORE_DUE);
   const installments = [...debt.installments]
     .sort((a, b) => a.number - b.number)
     .map((installment) => {

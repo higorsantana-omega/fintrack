@@ -6,6 +6,7 @@ import { DebtsModule } from '../debts/debts.module';
 import { GoalsModule } from '../goals/goals.module';
 import { TransactionsModule } from '../transactions/transactions.module';
 import { UsersModule } from '../users/users.module';
+import { WishlistModule } from '../wishlist/wishlist.module';
 import { McpController } from './mcp.controller';
 import { McpService } from './mcp.service';
 import { AccountsTools } from './tools/accounts.tools';
@@ -15,7 +16,9 @@ import { CategoriesTools } from './tools/categories.tools';
 import { DebtsTools } from './tools/debts.tools';
 import { GoalsTools } from './tools/goals.tools';
 import { ProfileTools } from './tools/profile.tools';
+import { RemindersTools } from './tools/reminders.tools';
 import { TransactionsTools } from './tools/transactions.tools';
+import { WishlistTools } from './tools/wishlist.tools';
 
 @Module({
   imports: [
@@ -26,6 +29,7 @@ import { TransactionsTools } from './tools/transactions.tools';
     CardsModule,
     GoalsModule,
     DebtsModule,
+    WishlistModule,
   ],
   controllers: [McpController],
   providers: [
@@ -38,6 +42,8 @@ import { TransactionsTools } from './tools/transactions.tools';
     GoalsTools,
     DebtsTools,
     BorrowersTools,
+    WishlistTools,
+    RemindersTools,
   ],
 })
 export class McpModule {}
