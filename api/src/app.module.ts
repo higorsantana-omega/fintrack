@@ -11,6 +11,7 @@ import { GoalsModule } from './modules/goals/goals.module';
 import { CardsModule } from './modules/cards/cards.module';
 import { DebtsModule } from './modules/debts/debts.module';
 import { WishlistModule } from './modules/wishlist/wishlist.module';
+import { AccessKeysModule } from './modules/access-keys/access-keys.module';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { WishlistModule } from './modules/wishlist/wishlist.module';
     CardsModule,
     DebtsModule,
     WishlistModule,
+    AccessKeysModule,
   ],
   controllers: [],
   providers: [

@@ -11,6 +11,7 @@ import { RecurringChargesRepository } from './repositories/recurring-charges.rep
 import { DebtsRepository } from './repositories/debts.repositories';
 import { BorrowersRepository } from './repositories/borrowers.repositories';
 import { WishlistRepository } from './repositories/wishlist.repositories';
+import { AccessKeysRepository } from './repositories/access-keys.repositories';
 
 @Global()
 @Module({
@@ -27,6 +28,7 @@ import { WishlistRepository } from './repositories/wishlist.repositories';
     DebtsRepository,
     BorrowersRepository,
     WishlistRepository,
+    AccessKeysRepository,
   ],
   exports: [
     UsersRepository,
@@ -40,6 +42,7 @@ import { WishlistRepository } from './repositories/wishlist.repositories';
     DebtsRepository,
     BorrowersRepository,
     WishlistRepository,
+    AccessKeysRepository,
   ],
 })
 export class DatabaseModule {}
