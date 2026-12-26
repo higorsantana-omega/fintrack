@@ -1,4 +1,5 @@
-# Production stack. For local development, api/docker-compose.yaml runs only the database.
+# Production stack for Dokploy, whose Traefik handles the domain and HTTPS and
+# reaches the web service on port 80. For local development, api/docker-compose.yaml runs only the database.
 name: fintrack
 
 services:
@@ -29,18 +30,9 @@ services:
 
   web:
     build: ./web
-    environment:
-      SITE_ADDRESS: ${SITE_ADDRESS:?set it in .env}
-    ports:
-      - '80:80'
-      - '443:443'
-    volumes:
-      # Keeps the TLS certificates across deploys.
-      - caddy_data:/data
     depends_on:
       - api
     restart: unless-stopped
 
 volumes:
   pgdata:
-  caddy_data:

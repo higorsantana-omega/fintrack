@@ -42,18 +42,17 @@ cd web && npm run dev
 cd api && npm run start:dev
 ```
 
-## Deploying to a VPS
+## Deploying with Dokploy
 
-Needs Docker with the Compose plugin, ports 80 and 443 open, and a domain pointing to the VPS.
+1. Create a **Compose** service (type Docker Compose) from this repository, with `./compose.yaml` as the Compose Path.
+2. In **Environment**, set the variables listed in `.env.example`.
+3. In **Domains**, add the domain for the `web` service on port `80`, with HTTPS on.
+4. Deploy.
 
-```bash
-cp .env.example .env   # fill in the values
-docker compose up -d --build
-```
-
-Caddy serves the web app, forwards `/api` to the API and issues the HTTPS certificate. The API applies pending migrations when it starts. Run the same `docker compose up` command after a `git pull` to deploy a new version.
+Caddy serves the web app and forwards `/api` to the API. The API applies pending migrations when it starts.
 
 #### Back up the database
+Run it on the VPS, with the name of the `db` container shown by `docker ps`.
 ```bash
-docker compose exec -T db pg_dump -U fintrack fintrack > backup.sql
+docker exec <db-container> pg_dump -U fintrack fintrack > backup.sql
 ```
