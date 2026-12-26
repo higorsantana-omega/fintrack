@@ -537,7 +537,7 @@ Não use para dinheiro guardado hoje, ou em outro dia que a pessoa disser: add_g
     };
   }
 
-  private async findGoals(userId: string) {
+  async findGoals(userId: string) {
     const goals = await this.goalsService.findAllByUserId(userId);
 
     return goals.map((goal) => ({
@@ -576,7 +576,7 @@ const STATUS_LABELS = {
   ARCHIVED: 'arquivada',
 };
 
-const refuseArchived = <T extends GoalView>(goal: T) => ({
+export const refuseArchived = <T extends GoalView>(goal: T) => ({
   ...goal,
   unavailable: goal.archivedAt && 'já está arquivada e não muda mais',
 });
@@ -597,7 +597,7 @@ const refuseClosed = <T extends GoalView>(goal: T) => ({
 /** A `@db.Date` column: midnight UTC of the day itself. */
 const formatStoredDay = (day: Date) => formatDay(toNoonUtc(day));
 
-const toGoalReply = (goal: GoalView) => ({
+export const toGoalReply = (goal: GoalView) => ({
   ref: toReference('goal', goal.id),
   name: goal.name,
   status: goal.status,

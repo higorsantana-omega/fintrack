@@ -163,7 +163,8 @@ export class GoalsService {
     return this.goalsRepository.update(goalId, data);
   }
 
-  async remove(userId: string, goalId: string) {
+  /** The goal a removal would delete, or the refusal. Nothing is saved. */
+  async planRemoval(userId: string, goalId: string) {
     const goal = await this.validateGoalOwnershipService.validate(
       userId,
       goalId,
@@ -173,6 +174,12 @@ export class GoalsService {
     if (goal.transactions.length > 0) {
       throw new ConflictException(HAS_CONTRIBUTIONS_MESSAGE);
     }
+
+    return goal;
+  }
+
+  async remove(userId: string, goalId: string) {
+    await this.planRemoval(userId, goalId);
 
     try {
       await this.goalsRepository.delete(goalId);

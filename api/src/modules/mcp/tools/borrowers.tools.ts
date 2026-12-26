@@ -147,7 +147,7 @@ Se quem recebeu o empréstimo não está cadastrado, nada é gravado. Confirme o
     return {
       status: 'done',
       borrower: {
-        ...toDetailReply(detail),
+        ...toBorrowerDetailReply(detail),
         movements: takePage(detail.movements.map(toMovementReply), input),
       },
     };
@@ -175,7 +175,9 @@ Se quem recebeu o empréstimo não está cadastrado, nada é gravado. Confirme o
     return {
       status: 'done',
       message: 'Pessoa cadastrada.',
-      borrower: toDetailReply(await this.borrowersService.findOne(userId, id)),
+      borrower: toBorrowerDetailReply(
+        await this.borrowersService.findOne(userId, id),
+      ),
     };
   }
 
@@ -205,8 +207,8 @@ Se quem recebeu o empréstimo não está cadastrado, nada é gravado. Confirme o
     return {
       status: 'done',
       message: 'Pessoa corrigida.',
-      before: toDetailReply(before),
-      after: toDetailReply(
+      before: toBorrowerDetailReply(before),
+      after: toBorrowerDetailReply(
         await this.borrowersService.findOne(userId, record.id),
       ),
     };
@@ -255,13 +257,13 @@ Se quem recebeu o empréstimo não está cadastrado, nada é gravado. Confirme o
           ? 'Devolução gravada. O dinheiro entrou na conta.'
           : 'Empréstimo gravado. O dinheiro saiu da conta.',
       movement: toMovementReply({ ...movement, bankAccount: account }),
-      borrower: toDetailReply(
+      borrower: toBorrowerDetailReply(
         await this.borrowersService.findOne(userId, borrower.id),
       ),
     };
   }
 
-  private async findBorrowers(userId: string) {
+  async findBorrowers(userId: string) {
     const borrowers = await this.borrowersService.findAllByUserId(userId);
 
     return borrowers.map((borrower) => ({
@@ -285,7 +287,7 @@ const toBorrowerReply = (borrower: BorrowerView) => ({
   overpaid: borrower.overpaid || undefined,
 });
 
-const toDetailReply = (
+export const toBorrowerDetailReply = (
   borrower: Awaited<ReturnType<BorrowersService['findOne']>>,
 ) => ({
   ...toBorrowerReply(borrower),

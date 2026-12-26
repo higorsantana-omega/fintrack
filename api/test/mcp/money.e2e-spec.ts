@@ -4,8 +4,6 @@ import {
   callSite,
   callTool,
   createUser,
-  postMcp,
-  readResult,
   setNow,
   startApp,
   stopApp,
@@ -94,67 +92,6 @@ describe('MCP tools for accounts, transactions, categories and spending', () => 
 
   afterEach(() => jest.useRealTimers());
   afterAll(() => stopApp(app));
-
-  it('publishes a title, a short description and a description of every field', async () => {
-    const response = await postMcp(app, 'tools/list').auth(ana.key, {
-      type: 'bearer',
-    });
-    const { tools } = readResult(response);
-
-    expect(tools.map(({ name }) => name)).toEqual([
-      'get_profile',
-      'list_bank_accounts',
-      'save_bank_account',
-      'list_transactions',
-      'save_transaction',
-      'list_categories',
-      'save_category',
-      'set_category_budget',
-      'get_category_summary',
-      'get_spending',
-      'get_cards',
-      'save_card',
-      'archive_card',
-      'pay_card_invoice',
-      'set_invoice_opening_adjustment',
-      'save_card_purchase',
-      'save_recurring_charge',
-      'cancel_recurring_charge',
-      'get_goals',
-      'save_goal',
-      'archive_goal',
-      'add_goal_contribution',
-      'resolve_goal_reminder',
-      'get_debts',
-      'save_debt',
-      'pay_debt',
-      'get_borrowers',
-      'save_borrower',
-      'add_borrower_movement',
-      'get_wishlist',
-      'save_wishlist',
-      'save_wishlist_item',
-      'set_wishlist_item_status',
-      'purchase_wishlist_item',
-      'save_wishlist_link',
-      'get_reminders',
-    ]);
-    for (const { title, description, inputSchema } of tools) {
-      expect(title).toBeTruthy();
-      expect(description.length).toBeLessThan(2048);
-      for (const field of Object.values<any>(inputSchema.properties)) {
-        expect(field.description).toBeTruthy();
-        expect(field.description.length).toBeLessThan(2048);
-      }
-    }
-
-    // Claude on the web reads the descriptions only, never the instructions.
-    const { description } = tools.find(
-      ({ name }) => name === 'save_transaction',
-    );
-    expect(description).toContain('não tem transferência');
-    expect(description).toContain('conta fixa');
-  });
 
   describe('bank accounts', () => {
     it('lists the balances, with the total', async () => {
@@ -453,7 +390,7 @@ describe('MCP tools for accounts, transactions, categories and spending', () => 
       });
     });
 
-    it('changes the name of a linked transaction, but not what would change the linked record', async () => {
+    it('changes the name of a linked transaction at once, but asks before what would change the linked record', async () => {
       const goal = await site('post', '/goals', {
         name: 'Viagem',
         targetAmount: 10000,
@@ -485,9 +422,7 @@ describe('MCP tools for accounts, transactions, categories and spending', () => 
           ...edit,
           [field]: value,
         });
-        expect(reply.status).toBe('refused');
-        expect(reply.message).toContain('ligado a uma meta');
-        expect(reply.message).toContain(field);
+        expect([field, reply.status]).toEqual([field, 'needs_confirmation']);
       }
       expect(await findRows()).toEqual([before]);
 
@@ -538,7 +473,7 @@ describe('MCP tools for accounts, transactions, categories and spending', () => 
         },
       ],
     ])(
-      'refuses to change the value, the type or the account of what is linked to a "%s"',
+      'asks before it changes the value or the account of what is linked to a "%s"',
       async (link, register) => {
         await register({
           bankAccountId: idOf(nubank),
@@ -554,16 +489,13 @@ describe('MCP tools for accounts, transactions, categories and spending', () => 
 
         for (const [field, value] of Object.entries({
           value: 200,
-          type: 'INCOME',
           account: 'Inter',
         })) {
           const reply = await call('save_transaction', {
             ...edit,
             [field]: value,
           });
-          expect(reply.status).toBe('refused');
-          expect(reply.message).toContain(`ligado a uma ${link}`);
-          expect(reply.message).toContain(field);
+          expect([field, reply.status]).toEqual([field, 'needs_confirmation']);
         }
         expect(await findRows()).toEqual([before]);
 

@@ -333,13 +333,7 @@ Um preço não muda depois de gravado, e só dá para registrar o de hoje. O de 
     if (item) {
       return {
         status: 'done',
-        item: {
-          ...toItemReply(item, names),
-          links: item.links.map((link) => ({
-            ...toLinkReply(link),
-            prices: link.prices.map(toPriceReply),
-          })),
-        },
+        item: toItemDetailReply(item, names),
       };
     }
 
@@ -1009,7 +1003,7 @@ Um preço não muda depois de gravado, e só dá para registrar o de hoje. O de 
     }
   }
 
-  private async findNames(userId: string) {
+  async findNames(userId: string) {
     const [lists, items, categories] = await Promise.all([
       this.wishlistService.findLists(userId),
       this.wishlistService.findItems(userId),
@@ -1061,7 +1055,7 @@ const getCategoryLabel = (categoryId: string, { categories }: Names) =>
 const getStoreName = (url: string) =>
   url.replace(/^https?:\/\/(www\.)?/i, '').split(/[/?#:]/)[0];
 
-const toListReply = ({ id, name }: { id: string; name: string }) => ({
+export const toListReply = ({ id, name }: { id: string; name: string }) => ({
   ref: toReference('wishlist', id),
   name,
 });
@@ -1094,6 +1088,17 @@ function toItemReply(item: ItemView, names: Names) {
   };
 }
 
+/** The item with the whole price history of its links. */
+export const toItemDetailReply = (item: ItemView, names: Names) => ({
+  ...toItemReply(item, names),
+  links: item.links.map(toLinkDetailReply),
+});
+
+export const toLinkDetailReply = (link: LinkView) => ({
+  ...toLinkReply(link),
+  prices: link.prices.map(toPriceReply),
+});
+
 const toLinkReply = (link: LinkView) => ({
   ref: toReference('wishlist_link', link.id),
   store_name: link.storeName,
@@ -1102,7 +1107,7 @@ const toLinkReply = (link: LinkView) => ({
   change_since_first_price: link.variation,
 });
 
-const toPriceReply = (price: LinkView['prices'][number]) => ({
+export const toPriceReply = (price: LinkView['prices'][number]) => ({
   ref: toReference('wishlist_price', price.id),
   value: price.value,
   date: formatDay(price.recordedOn),

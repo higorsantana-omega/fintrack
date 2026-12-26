@@ -447,7 +447,7 @@ Se a pessoa não disse a conta, pergunte. Conte qual parcela foi paga, o valor, 
     };
   }
 
-  private async findDebts(userId: string) {
+  async findDebts(userId: string) {
     const debts = await this.debtsService.findAllByUserId(userId);
 
     return debts.map((debt) => ({
@@ -593,7 +593,7 @@ const toDebtReply = (debt: DebtView) => ({
   installment_value: debt.nextInstallment?.expectedValue,
 });
 
-const toDebtDetailReply = (debt: DebtDetail) => ({
+export const toDebtDetailReply = (debt: DebtDetail) => ({
   ...toDebtReply(debt),
   overdue_count: debt.installments.filter(({ state }) => state === 'OVERDUE')
     .length,

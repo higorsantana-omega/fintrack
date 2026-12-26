@@ -94,7 +94,8 @@ export class BorrowersService {
     return this.borrowersRepository.update(borrowerId, updateBorrowerDto);
   }
 
-  async remove(userId: string, borrowerId: string) {
+  /** Refuses a person that a removal would refuse. Nothing is deleted. */
+  async planRemoval(userId: string, borrowerId: string) {
     const borrower = await this.validateBorrowerOwnershipService.validate(
       userId,
       borrowerId,
@@ -103,6 +104,10 @@ export class BorrowersService {
     if (borrower.transactions.length > 0) {
       throw new ConflictException(HAS_TRANSACTIONS_MESSAGE);
     }
+  }
+
+  async remove(userId: string, borrowerId: string) {
+    await this.planRemoval(userId, borrowerId);
 
     try {
       await this.borrowersRepository.delete(borrowerId);

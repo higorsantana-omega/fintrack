@@ -324,7 +324,8 @@ export class CategoriesService {
     return this.categoriesRepository.update(categoryId, { name, icon, color });
   }
 
-  async remove(
+  /** What a removal would delete and where the items would go, or the refusal. Nothing is saved. */
+  async planRemoval(
     userId: string,
     categoryId: string,
     deleteCategoryDto: DeleteCategoryDto,
@@ -332,11 +333,7 @@ export class CategoriesService {
     const category = await this.getOwnCategory(userId, categoryId);
 
     if (category.parentId) {
-      await this.categoriesRepository.moveItemsAndDelete(
-        [category.id],
-        category.parentId,
-      );
-      return null;
+      return { categoryIds: [category.id], destinationId: category.parentId };
     }
 
     const { destinationCategoryId } = deleteCategoryDto;
@@ -348,7 +345,7 @@ export class CategoriesService {
       destinationCategoryId,
     );
     const all = await this.categoriesRepository.findMany(userId);
-    const doomed = [
+    const categoryIds = [
       category.id,
       ...all
         .filter(({ parentId }) => parentId === category.id)
@@ -357,12 +354,29 @@ export class CategoriesService {
     if (
       destination.type !== category.type ||
       this.isSystem(destination) ||
-      doomed.includes(destination.id)
+      categoryIds.includes(destination.id)
     ) {
       throw new BadRequestException(INVALID_DESTINATION_MESSAGE);
     }
 
-    await this.categoriesRepository.moveItemsAndDelete(doomed, destination.id);
+    return { categoryIds, destinationId: destination.id };
+  }
+
+  async remove(
+    userId: string,
+    categoryId: string,
+    deleteCategoryDto: DeleteCategoryDto,
+  ) {
+    const { categoryIds, destinationId } = await this.planRemoval(
+      userId,
+      categoryId,
+      deleteCategoryDto,
+    );
+    await this.categoriesRepository.moveItemsAndDelete(
+      categoryIds,
+      destinationId,
+    );
+
     return null;
   }
 

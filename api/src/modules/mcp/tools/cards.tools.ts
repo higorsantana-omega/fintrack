@@ -995,13 +995,14 @@ A primeira chamada só devolve uma prévia, e nada muda até a pessoa confirmar.
       changed_invoices: toChangedInvoiceReplies(plan.card, cardAfter, today),
     };
 
-    const openMonth = getInvoiceMonth(plan.card.cycles, today);
-    const reachesClosedInvoice =
+    if (
       plan.installments &&
-      [...plan.purchase.installments, ...plan.installments].some(
-        ({ invoiceMonth }) => getMonthKey(invoiceMonth) < openMonth,
-      );
-    if (reachesClosedInvoice) {
+      reachesClosedInvoice(
+        plan.card,
+        [...plan.purchase.installments, ...plan.installments],
+        today,
+      )
+    ) {
       const ask = askConfirmation({
         userId,
         action: {
@@ -1211,7 +1212,7 @@ A primeira chamada só devolve uma prévia, e nada muda até a pessoa confirmar.
   // Records --------------------------------------------------------------------
 
   /** Every read and preview starts here, once the charges due up to today exist. */
-  private async findCards(userId: string) {
+  async findCards(userId: string) {
     return toCardRecords(await this.cardsService.loadCards(userId, getToday()));
   }
 
@@ -1228,7 +1229,7 @@ A primeira chamada só devolve uma prévia, e nada muda até a pessoa confirmar.
   }
 
   /** The expense categories: a card takes no other. */
-  private async findCategories(userId: string, keptId?: string) {
+  async findCategories(userId: string, keptId?: string) {
     const categories = await this.categoriesService.findAllByUserId(userId);
 
     return toCategoryRecords(categories, keptId).filter(
@@ -1245,6 +1246,19 @@ const getUnpaidInvoices = (card: Card, today: Date) =>
     fromMonth: Number.NEGATIVE_INFINITY,
     toMonth: getInvoiceMonth(card.cycles, today),
   }).filter(hasBalanceToPay);
+
+/** Changing a closed invoice, paid or not, needs a confirmation. An open one never does. */
+export function reachesClosedInvoice(
+  { cycles }: Card,
+  installments: { invoiceMonth: Date }[],
+  today: Date,
+) {
+  const openMonth = getInvoiceMonth(cycles, today);
+
+  return installments.some(
+    ({ invoiceMonth }) => getMonthKey(invoiceMonth) < openMonth,
+  );
+}
 
 /** Refuses the fields of save_card_purchase that do not go together. */
 function refuseMixedFields(
@@ -1403,7 +1417,7 @@ const toCategoryName = (
 };
 
 /** What save_card takes. */
-function toCardSettings(card: Card) {
+export function toCardSettings(card: Card) {
   const { closingDay, dueDay } = card.cycles[card.cycles.length - 1];
 
   return {
@@ -1470,7 +1484,7 @@ export const toChangedInvoiceReplies = (
     after: { status: pair.after.status, ...toOwed(pair.after) },
   }));
 
-const toPurchaseReply = (
+export const toPurchaseReply = (
   card: Card,
   purchase: Purchase,
   categories: Category[],
@@ -1538,7 +1552,7 @@ const toChargeRecords = (cards: Card[]) =>
         a.name.localeCompare(b.name, 'pt-BR') || a.id.localeCompare(b.id),
     );
 
-const toActiveChargeReplies = (
+export const toActiveChargeReplies = (
   cards: Card[],
   categories: Category[],
   today: Date,

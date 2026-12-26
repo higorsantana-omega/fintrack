@@ -418,7 +418,7 @@ O total de um grupo já inclui as subcategorias dele. Conte à pessoa o período
   }
 
   /** "Dívidas" stays available: it is the only system category that takes a limit. */
-  private async findCategories(userId: string) {
+  async findCategories(userId: string) {
     const categories = await this.categoriesService.findAllByUserId(userId);
     const debts = categories.find(
       ({ key, type }) => key === DEBT_CATEGORY_KEY && type === 'EXPENSE',
@@ -469,7 +469,7 @@ const getSiblings = (
     )
     .map((category) => ({ ...category, unavailable: undefined }));
 
-const toCategoryReply = (category: CategoryRecord) => ({
+export const toCategoryReply = (category: CategoryRecord) => ({
   ref: toReference('category', category.id),
   name: category.name,
   type: category.type,

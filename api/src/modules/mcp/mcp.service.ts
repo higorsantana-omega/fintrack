@@ -6,6 +6,7 @@ import { BorrowersTools } from './tools/borrowers.tools';
 import { CardsTools } from './tools/cards.tools';
 import { CategoriesTools } from './tools/categories.tools';
 import { DebtsTools } from './tools/debts.tools';
+import { DeleteRecordTools } from './tools/delete-record.tools';
 import { GoalsTools } from './tools/goals.tools';
 import { ProfileTools } from './tools/profile.tools';
 import { RemindersTools } from './tools/reminders.tools';
@@ -46,6 +47,7 @@ export class McpService {
     borrowersTools: BorrowersTools,
     wishlistTools: WishlistTools,
     remindersTools: RemindersTools,
+    deleteRecordTools: DeleteRecordTools,
   ) {
     this.tools = [
       ...profileTools.tools,
@@ -58,6 +60,7 @@ export class McpService {
       ...borrowersTools.tools,
       ...wishlistTools.tools,
       ...remindersTools.tools,
+      ...deleteRecordTools.tools,
     ].map(prepareTool);
   }
 

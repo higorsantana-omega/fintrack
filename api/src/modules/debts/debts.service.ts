@@ -361,7 +361,8 @@ export class DebtsService {
     return null;
   }
 
-  async remove(userId: string, debtId: string) {
+  /** Refuses a debt that a removal would refuse. Nothing is deleted. */
+  async planRemoval(userId: string, debtId: string) {
     const debt = await this.validateDebtOwnershipService.validate(
       userId,
       debtId,
@@ -370,6 +371,10 @@ export class DebtsService {
     if (debt.transactions.length > 0) {
       throw new ConflictException(HAS_TRANSACTIONS_MESSAGE);
     }
+  }
+
+  async remove(userId: string, debtId: string) {
+    await this.planRemoval(userId, debtId);
 
     try {
       await this.debtsRepository.delete(debtId);

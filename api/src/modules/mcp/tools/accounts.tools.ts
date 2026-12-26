@@ -155,7 +155,7 @@ Devolve a conta com os dois saldos.`,
     };
   }
 
-  private async findAccounts(userId: string) {
+  async findAccounts(userId: string) {
     return toAccountRecords(
       await this.bankAccountsService.findAllByUserId(userId),
     );
@@ -173,7 +173,7 @@ type AccountRecord = Awaited<
   ReturnType<BankAccountsService['findAllByUserId']>
 >[number];
 
-const toAccountReply = (account: AccountRecord) => ({
+export const toAccountReply = (account: AccountRecord) => ({
   ref: toReference('account', account.id),
   name: account.name,
   type: account.type,

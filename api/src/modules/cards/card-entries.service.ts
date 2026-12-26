@@ -183,9 +183,19 @@ export class CardEntriesService {
     return this.cardPurchasesRepository.update(purchaseId, data, installments);
   }
 
-  async removePurchase(userId: string, cardId: string, purchaseId: string) {
+  /** The purchase a removal would delete, with its card, or the refusal. Nothing is saved. */
+  async planPurchaseRemoval(
+    userId: string,
+    cardId: string,
+    purchaseId: string,
+  ) {
     const card = await this.getWritableCard(userId, cardId);
-    this.findPurchase(card, purchaseId);
+
+    return { card, purchase: this.findPurchase(card, purchaseId) };
+  }
+
+  async removePurchase(userId: string, cardId: string, purchaseId: string) {
+    await this.planPurchaseRemoval(userId, cardId, purchaseId);
 
     await this.cardPurchasesRepository.delete(purchaseId);
 

@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Transaction } from '@prisma/client';
 import { CreditCardsRepository } from 'src/database/repositories/credit-cards.repositories';
 import { TransactionsRepository } from 'src/database/repositories/transactions.repositories';
@@ -12,6 +8,7 @@ import { CategoriesService } from '../../categories/categories.service';
 import { CreateTransactionDto } from '../../transactions/dto/create-transaction.dto';
 import { UpdateTransactionDto } from '../../transactions/dto/update-transaction.dto';
 import { TransactionsService } from '../../transactions/transactions.service';
+import { askConfirmation, confirmationCodeField } from '../confirmation';
 import { formatDay, getTodayForApi, parseDay, readPeriod } from '../days';
 import {
   EXPENSE_CATEGORY_NAMES,
@@ -25,6 +22,7 @@ import {
   periodFields,
   takePage,
 } from '../fields';
+import { LinkedTransactionService } from '../linked-transaction';
 import {
   findRecords,
   getFullName,
@@ -46,6 +44,7 @@ export class TransactionsTools {
     private readonly categoriesService: CategoriesService,
     private readonly transactionsRepository: TransactionsRepository,
     private readonly creditCardsRepository: CreditCardsRepository,
+    private readonly linkedTransactionService: LinkedTransactionService,
   ) {}
 
   readonly tools: Tool[] = [
@@ -94,7 +93,7 @@ Não use para:
 - comprar algo que está na lista de desejos: purchase_wishlist_item
 - passar dinheiro entre contas da própria pessoa ("passei 500 do nubank pro inter"): o fintrack não tem transferência. Diga isso e não lance nada, a menos que a pessoa peça depois de saber.
 - conta fixa fora do cartão ("pago 100 de luz todo mês"): o fintrack não repete lançamentos. Diga isso e não lance nada, a menos que a pessoa peça depois de saber.
-Para corrigir o que já foi lançado, use action=edit com a referência que a gravação devolveu. Só mudam os campos enviados. Pagamentos, aportes e empréstimos já lançados também são corrigidos aqui.
+Para corrigir o que já foi lançado, use action=edit com a referência que a gravação devolveu. Só mudam os campos enviados. Pagamentos, aportes e empréstimos já lançados também são corrigidos aqui: se a correção mexer na fatura, dívida, meta ou pessoa, volta uma prévia e nada muda até a pessoa confirmar.
 Se a pessoa não disse a conta, pergunte. Devolve o registro com a referência. Conte à pessoa o que foi gravado, com a conta e a categoria.`,
       inputSchema: {
         type: 'object',
@@ -126,6 +125,7 @@ Se a pessoa não disse a conta, pergunte. Devolve o registro com a referência. 
           date: dayField(
             'O dia do lançamento, YYYY-MM-DD. Omita para hoje ao criar.',
           ),
+          confirmation_code: confirmationCodeField,
         },
         required: ['action'],
         additionalProperties: false,
@@ -255,13 +255,23 @@ Se a pessoa não disse a conta, pergunte. Devolve o registro com a referência. 
     const type = input.type ?? current.type;
     const link = getLink(current);
     const names = await this.findNames(userId, current.categoryId);
+    const stored = names.categories.find(({ id }) => id === current.categoryId);
+    // Another type needs another category. "Metas", "Dívidas" and "Empréstimos"
+    // exist in both, so what is linked to them goes to the other one.
+    const kept =
+      type === current.type
+        ? stored
+        : link &&
+          stored?.key &&
+          names.categories.find(
+            (record) => record.key === stored.key && record.type === type,
+          );
     const { reply, account, category } = findRecords(input, {
       account: { kind: 'account', records: names.accounts, optional: true },
       category: {
         kind: 'category',
         records: names.categories.filter((record) => record.type === type),
-        // The stored one has to serve. A linked type does not change: see below.
-        optional: !!current.categoryId && (type === current.type || !!link),
+        optional: !!kept,
       },
     });
     if (reply) return reply;
@@ -272,25 +282,42 @@ Se a pessoa não disse a conta, pergunte. Devolve o registro com a referência. 
       name: input.name?.trim() ?? current.name,
       value: input.value ?? current.value,
       bankAccountId: account?.id ?? current.bankAccountId,
-      categoryId: category?.id ?? current.categoryId,
+      categoryId: category?.id ?? kept.id,
       // The site also stores the hour: only another day replaces it.
       date: isSameDay
         ? current.date.toISOString()
         : parseDay('date', input.date),
     });
 
-    const linkedChanges = [
-      fields.value !== current.value && 'value',
-      fields.type !== current.type && 'type',
-      fields.bankAccountId !== current.bankAccountId && 'account',
-      current.goalId && !isSameDay && 'date',
-    ].filter(Boolean);
-    if (link && linkedChanges.length > 0) {
-      throw new BadRequestException(
-        `Nada foi feito. Este lançamento está ligado a uma ${link}, e mudar ${linkedChanges.join(
-          ', ',
-        )} mexeria também nela. Isso ainda não pode ser feito por aqui. O nome e a categoria podem.`,
-      );
+    const before = toTransactionReply(current, names);
+    const changesLink =
+      link &&
+      (fields.value !== current.value ||
+        fields.type !== current.type ||
+        fields.bankAccountId !== current.bankAccountId ||
+        // Only a contribution counts by its day.
+        (current.goalId && current.type === 'EXPENSE' && !isSameDay));
+    const date = new Date(fields.date);
+    const linkedChanges =
+      changesLink &&
+      (await this.linkedTransactionService.previewChange(userId, current, {
+        type: fields.type,
+        value: fields.value,
+        bankAccountId: fields.bankAccountId,
+        date,
+      }));
+    if (linkedChanges) {
+      const ask = askConfirmation({
+        userId,
+        action: { tool: 'save_transaction', transaction_id: id, ...fields },
+        preview: {
+          before,
+          after: toTransactionReply({ ...current, ...fields, date }, names),
+          ...linkedChanges,
+        },
+        code: input.confirmation_code,
+      });
+      if (ask) return ask;
     }
 
     const saved = await this.transactionsService.update(userId, id, fields);
@@ -298,12 +325,13 @@ Se a pessoa não disse a conta, pergunte. Devolve o registro com a referência. 
     return {
       status: 'done',
       message: 'Lançamento corrigido.',
-      before: toTransactionReply(current, names),
+      before,
       after: toTransactionReply(saved, names),
+      ...linkedChanges,
     };
   }
 
-  private async findNames(userId: string, keptCategoryId?: string) {
+  async findNames(userId: string, keptCategoryId?: string) {
     const [accounts, categories] = await Promise.all([
       this.bankAccountsService.findAllByUserId(userId),
       this.categoriesService.findAllByUserId(userId),
@@ -329,7 +357,7 @@ export function getLink(
   if (transaction.borrowerId) return 'pessoa';
 }
 
-function toTransactionReply(
+export function toTransactionReply(
   transaction: Transaction,
   {
     accounts,

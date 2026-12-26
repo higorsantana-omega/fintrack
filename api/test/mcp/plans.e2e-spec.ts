@@ -39,7 +39,7 @@ describe('MCP tools for goals, debts and borrowers', () => {
   const findTransactions = () =>
     prisma.transaction.findMany({
       where: ofAna(),
-      orderBy: [{ date: 'asc' }, { value: 'asc' }],
+      orderBy: [{ date: 'asc' }, { value: 'asc' }, { id: 'asc' }],
     });
 
   /** The whole ledger of Ana, to prove that a call wrote nothing. */

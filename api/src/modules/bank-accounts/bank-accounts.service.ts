@@ -71,12 +71,8 @@ export class BankAccountsService {
     });
   }
 
-  /**
-   * Two steps (KTD9): the goals lock first; then, unless confirmed, the
-   * invoices, debt installments and people balances the deletion changes, in a
-   * single warning (KTD7).
-   */
-  async remove(userId: string, bankAccountId: string, confirm = false) {
+  /** The goals lock: refuses a removal that no confirmation allows. Nothing is deleted. */
+  async planRemoval(userId: string, bankAccountId: string) {
     await this.validateBankAccountOwnershipService.validate(
       userId,
       bankAccountId,
@@ -96,6 +92,15 @@ export class BankAccountsService {
         goals: linkedGoals.map((goal) => goal.name),
       });
     }
+  }
+
+  /**
+   * Two steps (KTD9): the goals lock first; then, unless confirmed, the
+   * invoices, debt installments and people balances the deletion changes, in a
+   * single warning (KTD7).
+   */
+  async remove(userId: string, bankAccountId: string, confirm = false) {
+    await this.planRemoval(userId, bankAccountId);
 
     if (!confirm) {
       const [invoices, { debts, borrowers }] = await Promise.all([

@@ -74,6 +74,14 @@ export class CategoriesRepository {
     });
   }
 
+  /** The limits of the categories, each with all its month overrides. */
+  async findBudgetsWithMonths(categoryIds: string[]) {
+    return this.prismaService.categoryBudget.findMany({
+      where: { categoryId: { in: categoryIds } },
+      include: { months: { orderBy: { month: 'asc' } } },
+    });
+  }
+
   async findBudget(categoryId: string) {
     return this.prismaService.categoryBudget.findUnique({
       where: { categoryId },
