@@ -5,6 +5,11 @@
 		reverse_proxy api:3000
 	}
 
+	# Claude looks for a login here after a 401, and the site's page would answer 200.
+	handle /.well-known/* {
+		respond 404
+	}
+
 	handle {
 		root * /srv
 		try_files {path} /index.html

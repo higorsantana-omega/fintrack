@@ -12,6 +12,7 @@ import { CardsModule } from './modules/cards/cards.module';
 import { DebtsModule } from './modules/debts/debts.module';
 import { WishlistModule } from './modules/wishlist/wishlist.module';
 import { AccessKeysModule } from './modules/access-keys/access-keys.module';
+import { McpModule } from './modules/mcp/mcp.module';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { AccessKeysModule } from './modules/access-keys/access-keys.module';
     DebtsModule,
     WishlistModule,
     AccessKeysModule,
+    McpModule,
   ],
   controllers: [],
   providers: [

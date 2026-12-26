@@ -23,6 +23,13 @@ export class AccessKeysRepository {
     });
   }
 
+  findOwnerByKeyHash(keyHash: string) {
+    return this.prismaService.accessKey.findUnique({
+      where: { keyHash },
+      select: { userId: true },
+    });
+  }
+
   /** Scoped to the owner; returns how many rows were removed. */
   async delete(userId: string, accessKeyId: string) {
     const { count } = await this.prismaService.accessKey.deleteMany({
