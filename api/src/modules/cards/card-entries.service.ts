@@ -377,7 +377,7 @@ export class CardEntriesService {
     month: string,
     setOpeningAdjustmentDto: SetOpeningAdjustmentDto,
   ) {
-    // shortcut: two calls at the same moment both add an adjustment, and a new call corrects it. Lock the card row if clients start to repeat calls.
+    // shortcut: a save on the site at the same moment as another one adds a second adjustment, and a new save corrects it. Only the MCP writes wait for each other. Lock the card row if that starts to happen.
     const { card, current, keepsCurrent, entry } =
       await this.planOpeningAdjustment(
         userId,

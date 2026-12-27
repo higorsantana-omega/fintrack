@@ -412,6 +412,10 @@ Não use para dinheiro guardado hoje, ou em outro dia que a pessoa disser: add_g
     });
     if (ask) return ask;
 
+    const { history: previous } = await this.goalsService.findOne(
+      userId,
+      goal.id,
+    );
     await this.goalsService.archive(
       userId,
       goal.id,
@@ -428,7 +432,11 @@ Não use para dinheiro guardado hoje, ou em outro dia que a pessoa disser: add_g
       before: toGoalReply(goal),
       after: toGoalReply(after),
       returned_to_accounts: history
-        .filter(({ kind }) => kind === 'WITHDRAWAL')
+        .filter(
+          // A contribution corrected to an income is a withdrawal too, from before.
+          ({ kind, id }) =>
+            kind === 'WITHDRAWAL' && !previous.some((item) => item.id === id),
+        )
         .map(toMoneyReply),
     };
   }

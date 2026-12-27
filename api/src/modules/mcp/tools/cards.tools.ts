@@ -3,10 +3,12 @@ import { CardWithRelations } from 'src/database/repositories/credit-cards.reposi
 import {
   formatMonthKey,
   fromCents,
+  getDayInMonth,
   getMonthKey,
   getMonthStart,
   getToday,
   parseMonthKey,
+  toCalendarDate,
   toCents,
 } from 'src/shared/calendar';
 import { BankAccountsService } from '../../bank-accounts/bank-accounts.service';
@@ -902,6 +904,25 @@ A primeira chamada só devolve uma prévia, e nada muda até a pessoa confirmar.
     });
     if (reply) return reply;
 
+    const openMonth = getInvoiceMonth((card ?? owner).cycles, today);
+    if (input.invoice_month && parseMonthKey(input.invoice_month) > openMonth) {
+      throw new BadRequestException(
+        `Nada mudou. A fatura de ${
+          input.invoice_month
+        } ainda não abriu. Envie em current_installment o número da parcela que cai na fatura aberta, a de ${formatMonthKey(
+          openMonth,
+        )}.`,
+      );
+    }
+    // The stored number is the one of the invoice the purchase was recorded in.
+    const monthsLater = isAnchored
+      ? getNumberMonth(input, purchase, openMonth) -
+        getMonthKey(purchase.anchorInvoiceMonth)
+      : 0;
+    const hasNumber = input.current_installment !== undefined;
+    const currentInstallment = hasNumber
+      ? input.current_installment - monthsLater
+      : purchase.currentInstallment;
     const categoryId =
       input.category === null
         ? undefined
@@ -912,9 +933,11 @@ A primeira chamada só devolve uma prévia, e nada muda até a pessoa confirmar.
       count > 1 && purchase.installmentsCount === 1 && 'ser à vista',
       count === 1 && purchase.installmentsCount > 1 && 'ser parcelada',
       isInProgress && !isAnchored && 'ter começado no fintrack',
+      // No installment falls before the invoice the purchase was recorded in.
       isAnchored &&
-        input.invoice_month &&
-        input.invoice_month !== toMonth(purchase.anchorInvoiceMonth) &&
+        (hasNumber
+          ? monthsLater < 0 || currentInstallment < 1
+          : monthsLater !== 0) &&
         'a fatura da parcela atual',
     ].filter(Boolean);
     if (fixed.length > 0) {
@@ -950,9 +973,7 @@ A primeira chamada só devolve uma prévia, e nada muda até a pessoa confirmar.
           ? purchase.purchaseDate.toISOString()
           : parseDay('date', input.date),
       installmentsCount: count > 1 ? count : undefined,
-      currentInstallment: isAnchored
-        ? input.current_installment ?? purchase.currentInstallment
-        : undefined,
+      currentInstallment: isAnchored ? currentInstallment : undefined,
     });
     const plan = await this.cardEntriesService.planPurchaseUpdate(
       userId,
@@ -1054,6 +1075,7 @@ A primeira chamada só devolve uma prévia, e nada muda até a pessoa confirmar.
       purchases_already_recorded: saved.purchases
         .filter(({ recurringChargeId }) => recurringChargeId === id)
         .map((purchase) => toPurchaseReply(saved, purchase, categories)),
+      changed_invoices: toChangedInvoiceReplies(card, saved, today),
     };
   }
 
@@ -1091,30 +1113,84 @@ A primeira chamada só devolve uma prévia, e nada muda até a pessoa confirmar.
         'a primeira cobrança',
     ].filter(Boolean);
     if (fixed.length > 0) {
-      const next = before.next_charge_date;
-      const [day, newDay] = [before.first_charge_date, next].map((date) =>
-        Number(date.slice(-2)),
+      const { cycles, id: cardId } = card ?? owner;
+      const next = getNextChargeDate(current, today);
+      const asked =
+        input.first_charge_date &&
+        toCalendarDate(
+          new Date(parseDay('first_charge_date', input.first_charge_date)),
+        );
+      const hasCharges = owner.purchases.some(
+        ({ recurringChargeId }) => recurringChargeId === current.id,
       );
+      const { periodStart } = getInvoiceDates(
+        cycles,
+        getInvoiceMonth(cycles, today) - 1,
+      );
+      if (!hasCharges && asked < periodStart) {
+        throw new BadRequestException(
+          `Nada mudou. O fintrack só aceita a primeira cobrança a partir de ${formatStoredDay(
+            periodStart,
+          )}, o começo da última fatura fechada.`,
+        );
+      }
+      const isPastChange = hasCharges && asked <= today;
+      let first = asked || next;
+      if (isPastChange) {
+        // The charges already made stay on this one, so the new one starts in
+        // the first month without a charge.
+        first = getDayInMonth(getMonthKey(next), asked.getUTCDate());
+        // The API takes no first charge before the last closed invoice.
+        if (first < periodStart) first = next;
+      }
+      const firstDate = formatStoredDay(first);
+      const day = (asked || current.firstChargeDate).getUTCDate();
+      const newDay = first.getUTCDate();
       // A short month brings the charge forward, and the new one would keep that day.
       const dayChange =
-        !input.first_charge_date && newDay !== day
-          ? ` A próxima cobrança cai em ${next}, então a nova seria cobrada todo dia ${newDay}, e não mais no dia ${day}. Pergunte à pessoa se serve. Para manter o dia ${day}, envie em first_charge_date o próximo dia ${day}: a cobrança de ${next} fica de fora.`
+        newDay !== day
+          ? ` A próxima cobrança cai em ${firstDate}, então a nova seria cobrada todo dia ${newDay}, e não mais no dia ${day}. Pergunte à pessoa se serve. Para manter o dia ${day}, envie em first_charge_date o primeiro dia ${day} depois de ${firstDate}: a cobrança de ${firstDate} fica de fora.`
           : '';
+      const month = getMonthKey(first);
+      const nextMonth = getMonthKey(next);
+      // After a first correction, the charges are on the cancelled subscription.
+      const isChargedTwice = owner.purchases.some(
+        ({ recurringChargeId, description, purchaseDate }) =>
+          recurringChargeId &&
+          (recurringChargeId === current.id ||
+            description === current.description) &&
+          getMonthKey(purchaseDate) === month,
+      );
+      let monthChange = '';
+      if (!hasCharges && asked <= today) {
+        monthChange = ` A nova grava de uma vez as cobranças desde ${firstDate}: veja antes com get_cards se elas já não estão no cartão.`;
+      } else if (isChargedTwice) {
+        monthChange = ` Já há uma cobrança em ${formatMonthKey(
+          month,
+        )}, e a nova faria outra no mesmo mês. Pergunte à pessoa se é isso. Para uma só por mês, a primeira cobrança precisa cair em um mês sem cobrança.`;
+      } else if (hasCharges && month > nextMonth) {
+        monthChange = ` As cobranças de ${formatStoredDay(
+          next,
+        )} até antes de ${firstDate} ficam de fora. Pergunte à pessoa se é isso.`;
+      }
 
       return {
         status: 'refused',
         message: `Nada mudou. Em uma assinatura já gravada não muda: ${fixed.join(
           ', ',
-        )}. Para corrigir, grave outra com os campos de record_again e depois cancele esta com cancel_recurring_charge. As cobranças já feitas ficam nesta.${dayChange}`,
+        )}. Para corrigir, grave outra com os campos de record_again e depois cancele esta com cancel_recurring_charge. As cobranças já feitas ficam nesta${
+          isPastChange
+            ? ', no dia que têm hoje. Para corrigir o dia de uma delas, use save_card_purchase'
+            : ''
+        }.${dayChange}${monthChange}`,
         recurring_charge: before,
         record_again: {
           action: 'create',
-          card: toReference('card', (card ?? owner).id),
+          card: toReference('card', cardId),
           description: input.description?.trim() ?? current.description,
           value: input.value ?? current.value,
           category: toReference('category', categoryId),
-          // The charges already made stay on this one.
-          first_charge_date: input.first_charge_date ?? next,
+          first_charge_date: firstDate,
         },
       };
     }
@@ -1291,6 +1367,11 @@ function refuseMixedFields(
       'Uma compra em andamento é parcelada: envie installments_count com o total de parcelas.',
     );
   }
+  if (input.current_installment > count) {
+    refuse(
+      'O número em current_installment não pode passar do total em installments_count.',
+    );
+  }
   if (count === 1 && input.installment_value !== undefined) {
     refuse('Uma compra à vista não tem valor de parcela: envie total_value.');
   }
@@ -1320,6 +1401,19 @@ const getInstallmentValue = ({
   installmentsCount,
 }: Pick<Purchase, 'totalValue' | 'installmentsCount'>) =>
   splitInstallmentValues(totalValue, installmentsCount)[installmentsCount - 1];
+
+/** The invoice of the current installment: a number sent alone is the one of the open invoice. */
+const getNumberMonth = (
+  input: { invoice_month?: string; current_installment?: number },
+  { anchorInvoiceMonth }: Purchase,
+  openMonth: number,
+) => {
+  if (input.invoice_month) return parseMonthKey(input.invoice_month);
+
+  return input.current_installment === undefined && anchorInvoiceMonth
+    ? getMonthKey(anchorInvoiceMonth)
+    : openMonth;
+};
 
 /**
  * What to send to save_card_purchase to record a purchase again, with what
@@ -1361,11 +1455,7 @@ function toNewPurchase(
   // Only the open and the last closed invoices take a purchase in progress:
   // months later, it goes in with the installment that falls there.
   const openMonth = getInvoiceMonth(card.cycles, today);
-  const anchorMonth = input.invoice_month
-    ? parseMonthKey(input.invoice_month)
-    : purchase.anchorInvoiceMonth
-    ? getMonthKey(purchase.anchorInvoiceMonth)
-    : openMonth;
+  const anchorMonth = getNumberMonth(input, purchase, openMonth);
   const monthsBehind = Math.max(0, openMonth - 1 - anchorMonth);
   const currentInstallment =
     (input.current_installment ?? purchase.currentInstallment) + monthsBehind;

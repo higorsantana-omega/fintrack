@@ -30,6 +30,21 @@ const ajv = new Ajv({
   multipleOfPrecision: 6,
 });
 
+// shortcut: the turns are in memory, so they only hold within one api container and do not cover the site. Lock in the database when a second container runs.
+const lastWrites = new Map<string, Promise<ToolReply>>();
+
+/** Starts a write when the previous one of the same person ends, so that what it reads is still true when it writes. */
+async function runInTurn(userId: string, run: () => Promise<ToolReply>) {
+  const turn = (lastWrites.get(userId) ?? Promise.resolve()).then(run, run);
+  lastWrites.set(userId, turn);
+
+  try {
+    return await turn;
+  } finally {
+    if (lastWrites.get(userId) === turn) lastWrites.delete(userId);
+  }
+}
+
 /** What the MCP server registers for a tool. Call it once per tool: Ajv keeps every compiled schema. */
 export function prepareTool(tool: Tool) {
   const { name, title, description, annotations } = tool;
@@ -87,7 +102,10 @@ export function prepareTool(tool: Tool) {
 
   async function call(userId: string, input: Record<string, unknown>) {
     try {
-      const reply = refuseWrongFields(input) ?? (await tool.run(userId, input));
+      const run = () => tool.run(userId, input);
+      const reply =
+        refuseWrongFields(input) ??
+        (await (annotations.readOnlyHint ? run() : runInTurn(userId, run)));
 
       // An error invites the assistant to try again; a choice or a preview depends on the person.
       return toResult(reply, reply.status === 'refused');

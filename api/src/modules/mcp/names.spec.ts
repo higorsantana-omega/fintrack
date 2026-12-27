@@ -288,16 +288,20 @@ describe('findRecords', () => {
           },
         ).reply;
 
-      it.each([['Nubank Roxinho'], ['Nubank']])(
-        'points at the account with that complete name, not at the card "%s"',
-        (archivedCard) => {
-          expect(findCard('Nubank', archivedCard)).toEqual({
-            status: 'refused',
-            message:
-              'Nada foi feito. "nubank" é de conta, e o campo card espera cartão. Para conta, use save_transaction.',
-          });
-        },
-      );
+      it('points at the account with that complete name, not at the card with a longer one', () => {
+        expect(findCard('Nubank', 'Nubank Roxinho')).toEqual({
+          status: 'refused',
+          message:
+            'Nada foi feito. "nubank" é de conta, e o campo card espera cartão. Para conta, use save_transaction.',
+        });
+      });
+
+      it('says that the card is archived when the account has the same name', () => {
+        expect(findCard('Nubank', 'Nubank')).toEqual({
+          status: 'refused',
+          message: 'Nada foi feito. "Nubank" (cartão) está arquivado.',
+        });
+      });
 
       it.each([['Nubank Roxinho'], ['Nubank']])(
         'offers the account with a similar name, not the card "%s"',
@@ -385,8 +389,34 @@ describe('findRecords', () => {
 
     it('returns a name found in two groups as group > subcategory', () => {
       expect(findCategory('presentes').reply.choices[0].candidates).toEqual([
-        { ref: `category:${uuid(2)}`, name: 'Doações > Presentes' },
-        { ref: `category:${uuid(4)}`, name: 'Natal > Presentes' },
+        {
+          ref: `category:${uuid(2)}`,
+          name: 'Doações > Presentes',
+          detail: 'despesa',
+        },
+        {
+          ref: `category:${uuid(4)}`,
+          name: 'Natal > Presentes',
+          detail: 'despesa',
+        },
+      ]);
+    });
+
+    it('tells an expense and an income with the same name apart', () => {
+      const pets = { key: null, name: 'Pets', parentId: null };
+      const records = toCategoryRecords([
+        { ...pets, id: uuid(7), type: 'EXPENSE' },
+        { ...pets, id: uuid(8), type: 'INCOME' },
+      ]);
+
+      const { reply } = findRecords(
+        { category: 'pets' },
+        { category: { kind: 'category', records } },
+      );
+
+      expect(reply.choices[0].candidates).toEqual([
+        { ref: `category:${uuid(7)}`, name: 'Pets', detail: 'despesa' },
+        { ref: `category:${uuid(8)}`, name: 'Pets', detail: 'receita' },
       ]);
     });
 

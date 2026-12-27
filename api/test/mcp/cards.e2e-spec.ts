@@ -944,6 +944,169 @@ describe('MCP tools for cards', () => {
       ]);
     });
 
+    it('moves it with the number the person gives for the open invoice', async () => {
+      const ref = await createPhone();
+      await createCard('Inter');
+      // The invoice due in June is the open one, two months after the first.
+      setNow('2026-05-18T15:00:00.000Z');
+
+      const { record_again } = await edit(ref, {
+        card: 'Inter',
+        current_installment: 7,
+      });
+      await expect(
+        call('save_card_purchase', record_again),
+      ).resolves.toMatchObject({
+        status: 'done',
+        purchase: { card: 'Inter', total_value: 2000 },
+        changed_invoices: [
+          { month: '2026-06', after: { amount_still_owed: 200 } },
+          { month: '2026-07', after: { amount_still_owed: 200 } },
+          { month: '2026-08', after: { amount_still_owed: 200 } },
+          { month: '2026-09', after: { amount_still_owed: 200 } },
+        ],
+      });
+    });
+
+    // Recorded in March as 4 of 10 in the April invoice, so three months later
+    // the July one is open and holds number 7.
+    it.each([
+      [
+        '8 in the open invoice',
+        { current_installment: 8 },
+        ['2026-07', '2026-08', '2026-09'],
+      ],
+      [
+        '8 in the open invoice, with its month',
+        { current_installment: 8, invoice_month: '2026-07' },
+        ['2026-07', '2026-08', '2026-09'],
+      ],
+      [
+        '7 in the last closed invoice',
+        { current_installment: 7, invoice_month: '2026-06' },
+        ['2026-07', '2026-08', '2026-09'],
+      ],
+      [
+        '6 in the open invoice',
+        { current_installment: 6 },
+        ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11'],
+      ],
+    ])(
+      'corrects the number months later: %s',
+      async (_, input, monthsThatOwe) => {
+        const ref = await createPhone();
+        await createAccount('Conta');
+        setNow('2026-06-18T15:00:00.000Z');
+        for (const month of ['2026-04', '2026-05', '2026-06']) {
+          await call('pay_card_invoice', {
+            card: roxinho,
+            account: 'Conta',
+            month,
+          });
+        }
+        const findOwed = async () => {
+          const { invoices } = await call('get_cards', { card: roxinho });
+
+          return invoices
+            .filter(({ amount_still_owed }) => amount_still_owed > 0)
+            .map(({ month, amount_still_owed }) => [month, amount_still_owed]);
+        };
+        expect(await findOwed()).toEqual([
+          ['2026-07', 200],
+          ['2026-08', 200],
+          ['2026-09', 200],
+          ['2026-10', 200],
+        ]);
+
+        await expect(
+          confirm('save_card_purchase', {
+            action: 'edit',
+            record_to_edit: ref,
+            ...input,
+          }),
+        ).resolves.toMatchObject({ status: 'done' });
+
+        expect(await findOwed()).toEqual(
+          monthsThatOwe.map((month) => [month, 200]),
+        );
+      },
+    );
+
+    it.each([
+      [4, 1400],
+      [3, 1600],
+    ])(
+      'records it again from the last closed invoice when number %i falls there',
+      async (current_installment, owed) => {
+        const ref = await createPhone();
+
+        const { status, record_again } = await edit(ref, {
+          current_installment,
+          invoice_month: '2026-03',
+        });
+        expect(status).toBe('refused');
+        await call('save_card_purchase', record_again);
+        await call('delete_record', {
+          record_type: 'card_purchase',
+          record: ref,
+        });
+
+        const { card, invoices } = await call('get_cards', { card: roxinho });
+        expect(card.limit_used).toBe(owed);
+        expect(
+          invoices.find(({ amount_still_owed }) => amount_still_owed > 0),
+        ).toMatchObject({ month: '2026-03', amount_still_owed: 200 });
+      },
+    );
+
+    it('refuses the number of an invoice that has not opened yet', async () => {
+      const ref = await createPhone();
+
+      await expect(
+        edit(ref, { current_installment: 5, invoice_month: '2026-05' }),
+      ).resolves.toMatchObject({
+        status: 'refused',
+        message: expect.stringContaining('a de 2026-04.'),
+      });
+    });
+
+    it('refuses a number that would start before the first installment, or after the last', async () => {
+      const ref = await createPhone();
+      const before = await findPurchases();
+      setNow('2026-06-18T15:00:00.000Z');
+
+      // 4 in July is 1 in April, the invoice the purchase was recorded in.
+      await expect(
+        edit(ref, { current_installment: 4 }),
+      ).resolves.toMatchObject({
+        status: 'needs_confirmation',
+        preview: {
+          after: { current_installment: 1, invoice_month: '2026-04' },
+        },
+      });
+      await expect(
+        edit(ref, { current_installment: 3 }),
+      ).resolves.toMatchObject({
+        status: 'refused',
+        message: expect.stringContaining('a fatura da parcela atual'),
+        record_again: { current_installment: 3, invoice_month: '2026-07' },
+      });
+      await expect(
+        edit(ref, { current_installment: 11 }),
+      ).resolves.toMatchObject({
+        status: 'refused',
+        message: expect.stringContaining('installments_count'),
+      });
+      // The month alone would move the purchase to other invoices.
+      await expect(
+        edit(ref, { invoice_month: '2026-07' }),
+      ).resolves.toMatchObject({
+        status: 'refused',
+        message: expect.stringContaining('a fatura da parcela atual'),
+      });
+      expect(await findPurchases()).toEqual(before);
+    });
+
     it('offers no data to record again a purchase in progress that already ended', async () => {
       const ref = await createPhone({ installments_count: 5 });
       await createCard('Inter');
@@ -1203,6 +1366,30 @@ describe('MCP tools for cards', () => {
       });
     });
 
+    it('shows the paid invoice that owes again after a first charge in the past', async () => {
+      await createAccount('Conta');
+      await buy({ total_value: 100, date: '2026-02-10' });
+      await call('pay_card_invoice', { card: roxinho, account: 'Conta' });
+
+      await expect(
+        subscribe({ value: 40, first_charge_date: '2026-02-15' }),
+      ).resolves.toMatchObject({
+        status: 'done',
+        changed_invoices: [
+          {
+            month: '2026-03',
+            before: { status: 'PAID', amount_still_owed: 0 },
+            after: { status: 'OVERDUE', amount_still_owed: 40 },
+          },
+          {
+            month: '2026-04',
+            before: { amount_still_owed: 0 },
+            after: { amount_still_owed: 40 },
+          },
+        ],
+      });
+    });
+
     it('cancels "Netflix" without asking which of the three cards it is in', async () => {
       await createCard('Inter');
       await createCard('Itaú Black');
@@ -1311,10 +1498,157 @@ describe('MCP tools for cards', () => {
         edit({ first_charge_date: '2026-03-25' }),
       ).resolves.toMatchObject({
         status: 'refused',
+        message: expect.stringContaining('Já há uma cobrança em 2026-03'),
         record_again: { card: roxinho, first_charge_date: '2026-03-25' },
+      });
+      await expect(
+        edit({ first_charge_date: '2026-05-15' }),
+      ).resolves.toMatchObject({
+        message: expect.stringContaining(
+          'As cobranças de 2026-04-15 até antes de 2026-05-15 ficam de fora',
+        ),
+        record_again: { first_charge_date: '2026-05-15' },
       });
       expect(await findSubscriptions()).toEqual(before);
 
+      await expect(
+        call('save_recurring_charge', reply.record_again),
+      ).resolves.toMatchObject({ status: 'done' });
+    });
+
+    it.each([
+      [
+        'after the old one, in a month already charged',
+        '2026-02-10',
+        '2026-02-15',
+        '2026-04-15',
+        ['2026-02-10', '2026-03-10', '2026-04-15'],
+      ],
+      [
+        'before the old one, in a month not charged yet',
+        '2026-02-25',
+        '2026-02-10',
+        '2026-03-10',
+        ['2026-02-25', '2026-03-10', '2026-04-10'],
+      ],
+    ])(
+      'charges each month once after a first charge moves to a day %s',
+      async (_, oldDate, newDate, recordedDate, chargeDates) => {
+        const { recurring_charge } = await subscribe({
+          value: 40,
+          first_charge_date: oldDate,
+        });
+
+        const reply = await call('save_recurring_charge', {
+          action: 'edit',
+          record_to_edit: recurring_charge.ref,
+          first_charge_date: newDate,
+        });
+        await call('save_recurring_charge', reply.record_again);
+        await confirm('cancel_recurring_charge', {
+          recurring_charge: recurring_charge.ref,
+        });
+
+        setNow('2026-04-20T15:00:00.000Z');
+        const months = await Promise.all(
+          [
+            { from: '2026-02-01', to: '2026-02-28' },
+            { from: '2026-03-01', to: '2026-03-31' },
+            { from: '2026-04-01', to: '2026-04-30' },
+          ].map((period) => call('get_spending', period)),
+        );
+        expect(months.map(({ total }) => total)).toEqual([40, 40, 40]);
+        expect(
+          months.flatMap(({ items }) => items.map(({ date }) => date)),
+        ).toEqual(chargeDates);
+        expect(reply).toMatchObject({
+          status: 'refused',
+          message: expect.stringContaining('save_card_purchase'),
+          record_again: { first_charge_date: recordedDate },
+        });
+      },
+    );
+
+    it('keeps the day asked when the subscription has not charged yet', async () => {
+      await subscribe({ first_charge_date: '2026-04-10' });
+
+      await expect(
+        call('save_recurring_charge', {
+          action: 'edit',
+          record_to_edit: 'Netflix',
+          first_charge_date: '2026-03-10',
+        }),
+      ).resolves.toMatchObject({
+        status: 'refused',
+        message: expect.stringContaining('as cobranças desde 2026-03-10'),
+        record_again: { first_charge_date: '2026-03-10' },
+      });
+    });
+
+    it('refuses a first charge before the last closed invoice when nothing was charged yet', async () => {
+      await subscribe({ first_charge_date: '2026-04-10' });
+
+      const reply = await call('save_recurring_charge', {
+        action: 'edit',
+        record_to_edit: 'Netflix',
+        first_charge_date: '2026-01-10',
+      });
+
+      expect(reply).toMatchObject({
+        status: 'refused',
+        message: expect.stringContaining('a partir de 2026-01-28'),
+      });
+      expect(reply.record_again).toBeUndefined();
+    });
+
+    it('warns of a second charge in the month only while the month has one', async () => {
+      const askFor25 = () =>
+        call('save_recurring_charge', {
+          action: 'edit',
+          record_to_edit: 'Netflix',
+          first_charge_date: '2026-03-25',
+        });
+      const { recurring_charge, purchases_already_recorded } = await subscribe({
+        first_charge_date: '2026-03-10',
+      });
+
+      // Corrected once: the charge of March stays on the cancelled subscription.
+      await subscribe({ first_charge_date: '2026-04-15' });
+      await confirm('cancel_recurring_charge', {
+        recurring_charge: recurring_charge.ref,
+      });
+      expect((await askFor25()).message).toContain(
+        'Já há uma cobrança em 2026-03',
+      );
+
+      await call('delete_record', {
+        record_type: 'card_purchase',
+        record: purchases_already_recorded[0].ref,
+      });
+      expect((await askFor25()).message).not.toContain('Já há uma cobrança');
+    });
+
+    it('offers a first charge that the API takes when two invoices closed in the same month', async () => {
+      const inter = await createCard('Inter', { closing_day: 3, due_day: 10 });
+      await subscribe({ card: 'Inter', first_charge_date: '2026-03-28' });
+      // The May invoice now closes on April 25, after the April one on April 3.
+      setNow('2026-04-10T15:00:00.000Z');
+      await confirm('save_card', {
+        action: 'edit',
+        record_to_edit: inter,
+        closing_day: 25,
+        due_day: 5,
+      });
+      setNow('2026-04-27T15:00:00.000Z');
+
+      const reply = await call('save_recurring_charge', {
+        action: 'edit',
+        record_to_edit: 'Netflix',
+        first_charge_date: '2026-03-01',
+      });
+
+      expect(reply.record_again.first_charge_date).toBe('2026-04-28');
+      expect(reply.message).toContain('todo dia 28, e não mais no dia 1.');
       await expect(
         call('save_recurring_charge', reply.record_again),
       ).resolves.toMatchObject({ status: 'done' });
@@ -1336,6 +1670,32 @@ describe('MCP tools for cards', () => {
         record_again: { first_charge_date: '2026-02-28' },
       });
       expect(reply.message).toContain('todo dia 28, e não mais no dia 31');
+    });
+
+    it('says the same when the day asked does not exist in the month of the next charge', async () => {
+      setNow('2026-02-05T15:00:00.000Z');
+      await subscribe({ first_charge_date: '2026-01-10' });
+      const edit = (first_charge_date: string) =>
+        call('save_recurring_charge', {
+          action: 'edit',
+          record_to_edit: 'Netflix',
+          first_charge_date,
+        });
+
+      const reply = await edit('2026-01-31');
+
+      expect(reply).toMatchObject({
+        status: 'refused',
+        record_again: { first_charge_date: '2026-02-28' },
+      });
+      expect(reply.message).toContain('todo dia 28, e não mais no dia 31');
+      // January already has its charge: day 31 can only come back in March.
+      expect(reply.message).toContain('o primeiro dia 31 depois de 2026-02-28');
+
+      await expect(edit('2026-01-32')).resolves.toMatchObject({
+        status: 'refused',
+        message: expect.stringContaining('um dia que existe'),
+      });
     });
   });
 

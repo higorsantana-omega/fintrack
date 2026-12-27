@@ -240,6 +240,7 @@ export function toCategoryRecords<
         ...category,
         name: names.get(category.id),
         group: names.get(category.parentId),
+        detail: category.type === 'EXPENSE' ? 'despesa' : 'receita',
         unavailable: tool
           ? `é do sistema: quem lança nela é ${tool}`
           : undefined,
@@ -314,19 +315,22 @@ function find(
     return { record: mine[0].record };
   }
 
+  const isUnavailable = (option: Option) => !isUsable(option);
+  const meant = own.filter(isUnavailable).filter(isComplete);
   if (mine.length === 0 && theirs.some(isComplete)) {
     return {
-      problem: explainWrongKind(field, value, confusedWith.kind, lookup),
+      problem:
+        meant.length > 0
+          ? explainUnavailable(meant)
+          : explainWrongKind(field, value, confusedWith.kind, lookup),
     };
   }
 
-  const isUnavailable = (option: Option) => !isUsable(option);
   if (matches.length > 0) {
     if (matches.some(isComplete)) {
       return ask(`"${value}" serve para mais de um registro.`, matches);
     }
 
-    const meant = own.filter(isUnavailable).filter(isComplete);
     return ask(
       meant.length > 0 && theirs.length === 0
         ? explainUnavailable(meant)

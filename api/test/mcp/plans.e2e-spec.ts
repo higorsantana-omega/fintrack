@@ -487,6 +487,48 @@ describe('MCP tools for goals, debts and borrowers', () => {
         expect((await readAll()).goals[0].archivedAt).not.toBeNull();
       });
 
+      it.each([
+        [true, [{ value: 300, date: '2026-03-18' }], 5200],
+        [false, [], 4900],
+      ])(
+        'leaves out what had already come back before it, with return_money %p',
+        async (return_money, returned, balance) => {
+          await createGoal();
+          const { contribution } = await contribute({
+            value: 200,
+            date: '2026-03-02',
+          });
+          await contribute({ value: 300, date: '2026-03-03' });
+          const correction = {
+            action: 'edit',
+            record_to_edit: contribution.ref,
+            type: 'INCOME',
+          };
+          const { confirmation_code } = await call(
+            'save_transaction',
+            correction,
+          );
+          await call('save_transaction', { ...correction, confirmation_code });
+          expect(await getBalance('Nubank')).toBe(4900);
+
+          const ask = await archive({ return_money });
+          const reply = await archive({
+            return_money,
+            confirmation_code: ask.confirmation_code,
+          });
+
+          expect(reply.status).toBe('done');
+          expect(reply.returned_to_accounts).toEqual(
+            returned.map((money) => ({
+              ref: expect.stringMatching(/^transaction:/),
+              account: 'Nubank',
+              ...money,
+            })),
+          );
+          expect(await getBalance('Nubank')).toBe(balance);
+        },
+      );
+
       it('has nothing to ask about a goal without contributions', async () => {
         await createGoal();
 

@@ -564,6 +564,58 @@ describe('MCP deletions and changes to linked transactions', () => {
       expect(await getInvoice('2026-03')).toMatchObject({ status: 'PAID' });
     });
 
+    it('counts one deletion in the other when both are confirmed at the same moment', async () => {
+      await createCard();
+      await buy();
+      const payments = [
+        await payInvoice({ value: 100 }),
+        await payInvoice({ value: 100 }),
+      ];
+      const previews = await Promise.all(
+        payments.map((ref) => remove('transaction', ref)),
+      );
+
+      const replies = await Promise.all(
+        payments.map((ref, index) =>
+          remove('transaction', ref, {
+            confirmation_code: previews[index].confirmation_code,
+          }),
+        ),
+      );
+
+      const done = replies.find(({ status }) => status === 'done');
+      expect(done).toMatchObject({
+        linked_record: {
+          changed_invoices: [{ after: { amount_still_owed: 100 } }],
+        },
+        account_balances: [{ account: 'Nubank', before: 4800, after: 4900 }],
+      });
+      // The other preview was no longer true, so it comes again.
+      const asked = replies.find(({ status }) => status !== 'done');
+      expect(asked).toMatchObject({
+        status: 'needs_confirmation',
+        preview: {
+          linked_record: {
+            changed_invoices: [
+              {
+                before: { amount_still_owed: 100 },
+                after: { amount_still_owed: 200 },
+              },
+            ],
+          },
+          account_balances: [{ account: 'Nubank', before: 4900, after: 5000 }],
+        },
+      });
+      expect(await getBalance()).toBe(4900);
+
+      await expect(
+        remove('transaction', asked.preview.record.ref, {
+          confirmation_code: asked.confirmation_code,
+        }),
+      ).resolves.toMatchObject({ status: 'done' });
+      expect(await getBalance()).toBe(5000);
+    });
+
     it('says that an invoice left without a balance takes no payment', async () => {
       await createCard();
       const purchase = await buy();
@@ -1037,6 +1089,12 @@ describe('MCP deletions and changes to linked transactions', () => {
       expect(preview).toEqual({
         record: expect.objectContaining({ ref: pets, name: 'Pets' }),
         items_move_to: 'Alimentação',
+        moved_items: {
+          transactions: 1,
+          card_purchases: 0,
+          recurring_charges: 0,
+          wishlist_items: 0,
+        },
         deleted_subcategories: ['Banho', 'Ração'],
         deleted_limits: [
           {
@@ -1084,6 +1142,91 @@ describe('MCP deletions and changes to linked transactions', () => {
       expect((await readAll()).categories.filter(({ key }) => !key)).toEqual(
         [],
       );
+    });
+
+    it('says how many items of each kind move, and asks again when another comes in', async () => {
+      await createCategory({ type: 'EXPENSE' });
+      await createCategory({ name: 'Ração', parent: 'Pets' });
+      const card = await createCard();
+      for (const category of ['Pets', 'Ração', 'Ração', 'Ração']) {
+        await spend({ category });
+      }
+      for (const category of ['Pets', 'Pets', 'Ração']) {
+        await buy({ category });
+      }
+      for (const description of ['Plano do Rex', 'Banho mensal']) {
+        await call('save_recurring_charge', {
+          action: 'create',
+          card,
+          description,
+          value: 39.9,
+          category: 'Ração',
+          first_charge_date: '2026-03-20',
+        });
+      }
+      await createItem({ category: 'Pets' });
+      // These are of another category, and stay where they are.
+      await spend({ category: 'Lazer' });
+      await buy({ category: 'Lazer' });
+      const removePets = (input: object = {}) =>
+        remove('category', 'Pets', { destination_category: 'Lazer', ...input });
+
+      const { preview, confirmation_code } = await expectUnchanged(() =>
+        removePets(),
+      );
+      expect(preview.moved_items).toEqual({
+        transactions: 4,
+        card_purchases: 3,
+        recurring_charges: 2,
+        wishlist_items: 1,
+      });
+
+      await createItem({ name: 'Coleira', category: 'Ração' });
+      const again = await expectUnchanged(() =>
+        removePets({ confirmation_code }),
+      );
+      expect(again).toMatchObject({
+        status: 'needs_confirmation',
+        preview: { moved_items: { transactions: 4, wishlist_items: 2 } },
+      });
+
+      const reply = await removePets({
+        confirmation_code: again.confirmation_code,
+      });
+      expect(reply).toMatchObject({
+        status: 'done',
+        moved_items: again.preview.moved_items,
+      });
+      const { categories, transactions, cards, items } = await readAll();
+      const { id } = categories.find(({ key }) => key === 'leisure');
+      const countMoved = (rows: { categoryId: string }[]) =>
+        rows.filter(({ categoryId }) => categoryId === id).length;
+      expect(countMoved(transactions)).toBe(5);
+      expect(countMoved(cards[0].purchases)).toBe(4);
+      expect(countMoved(cards[0].recurringCharges)).toBe(2);
+      expect(countMoved(items)).toBe(2);
+    });
+
+    it('counts the charges that fell due since the last read', async () => {
+      await createCategory({ type: 'EXPENSE' });
+      await call('save_recurring_charge', {
+        action: 'create',
+        card: await createCard(),
+        description: 'Plano do Rex',
+        value: 39.9,
+        category: 'Pets',
+        first_charge_date: '2026-03-20',
+      });
+      setNow('2026-05-21T15:00:00.000Z');
+
+      const { preview } = await remove('category', 'Pets', {
+        destination_category: 'Lazer',
+      });
+
+      expect(preview.moved_items).toMatchObject({
+        card_purchases: 3,
+        recurring_charges: 1,
+      });
     });
 
     it('refuses a default category before asking for a destination', async () => {

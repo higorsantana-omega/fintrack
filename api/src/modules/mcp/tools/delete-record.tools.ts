@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { BankAccountsRepository } from 'src/database/repositories/bank-accounts.repositories';
+import { CardPurchasesRepository } from 'src/database/repositories/card-purchases.repositories';
 import { CategoriesRepository } from 'src/database/repositories/categories.repositories';
 import { CreditCardsRepository } from 'src/database/repositories/credit-cards.repositories';
 import { TransactionsRepository } from 'src/database/repositories/transactions.repositories';
@@ -100,6 +101,7 @@ export class DeleteRecordTools {
     private readonly transactionsRepository: TransactionsRepository,
     private readonly categoriesRepository: CategoriesRepository,
     private readonly creditCardsRepository: CreditCardsRepository,
+    private readonly cardPurchasesRepository: CardPurchasesRepository,
   ) {}
 
   private readonly planners: Record<
@@ -292,9 +294,15 @@ Quando a exclusão mexe em mais coisas, volta uma prévia e nada muda. Conte tud
     });
     const { categoryIds, destinationId } =
       await this.categoriesService.planRemoval(userId, category.id, fields);
-    const limits = await this.categoriesRepository.findBudgetsWithMonths(
-      categoryIds,
+    // A charge that fell due since the last read is only a purchase after this.
+    await this.cardPurchasesRepository.materializeRecurringCharges(
+      userId,
+      getToday(),
     );
+    const [limits, items] = await Promise.all([
+      this.categoriesRepository.findBudgetsWithMonths(categoryIds),
+      this.categoriesRepository.countItems(categoryIds),
+    ]);
     const removed = categories.filter(({ id }) => categoryIds.includes(id));
 
     return {
@@ -304,6 +312,12 @@ Quando a exclusão mexe em mais coisas, volta uma prévia e nada muda. Conte tud
         items_move_to: getFullName(
           categories.find(({ id }) => id === destinationId),
         ),
+        moved_items: {
+          transactions: items.transactions,
+          card_purchases: items.cardPurchases,
+          recurring_charges: items.recurringCharges,
+          wishlist_items: items.wishlistItems,
+        },
         deleted_subcategories: removed
           .filter(({ id }) => id !== category.id)
           .map(({ name }) => name),
