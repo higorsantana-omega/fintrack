@@ -1,9 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { CardWithRelations } from 'src/database/repositories/credit-cards.repositories';
 import {
   formatMonthKey,
@@ -13,7 +8,6 @@ import {
   getToday,
   parseMonthKey,
   toCents,
-  toNoonUtc,
 } from 'src/shared/calendar';
 import { BankAccountsService } from '../../bank-accounts/bank-accounts.service';
 import {
@@ -46,7 +40,7 @@ import { UpdateCardDto } from '../../cards/dto/update-card.dto';
 import { UpdateRecurringChargeDto } from '../../cards/dto/update-recurring-charge.dto';
 import { CategoriesService } from '../../categories/categories.service';
 import { askConfirmation, confirmationCodeField } from '../confirmation';
-import { formatDay, getTodayForApi, parseDay } from '../days';
+import { formatDay, formatStoredDay, getTodayForApi, parseDay } from '../days';
 import {
   DEFAULT_COLOR,
   EXPENSE_CATEGORY_NAMES,
@@ -54,6 +48,7 @@ import {
   amountField,
   colorField,
   dayField,
+  dayOfMonthField,
   isEdit,
   monthField,
   nameField,
@@ -65,6 +60,7 @@ import {
   askIfNameExists,
   findRecords,
   getFullName,
+  notFound,
   parseReference,
   toAccountRecords,
   toCardRecords,
@@ -82,13 +78,6 @@ type Category = Awaited<ReturnType<CardsTools['findCategories']>>[number];
 const cardField = nameField(
   'Cartão de crédito, pelo nome ou pela referência. Se o nome não for o nome completo de um só, nada é gravado e voltam os candidatos.',
 );
-
-const dayOfMonthField = (description: string) => ({
-  type: 'integer',
-  minimum: 1,
-  maximum: 31,
-  description,
-});
 
 const expenseCategoryField = (rule: string) =>
   nameField(
@@ -891,15 +880,9 @@ A primeira chamada só devolve uma prévia, e nada muda até a pessoa confirmar.
       input.record_to_edit,
     );
     const cards = await this.findCards(userId);
-    const owner = cards.find(({ purchases }) =>
-      purchases.some((purchase) => purchase.id === id),
-    );
+    const owner = findPurchaseOwner(cards, id);
     const purchase = owner?.purchases.find((item) => item.id === id);
-    if (!purchase) {
-      throw new NotFoundException(
-        `Nada foi feito. Não existe compra no cartão com a referência "${input.record_to_edit}".`,
-      );
-    }
+    if (!purchase) throw notFound('compra no cartão', input.record_to_edit);
 
     const isRefund = (input.kind ?? purchase.kind) === 'REFUND';
     const isAnchored = !!purchase.anchorInvoiceMonth;
@@ -1240,6 +1223,12 @@ A primeira chamada só devolve uma prévia, e nada muda até a pessoa confirmar.
 
 // Values -----------------------------------------------------------------------
 
+export const findPurchaseOwner = <T extends { purchases: { id: string }[] }>(
+  cards: T[],
+  purchaseId: string,
+) =>
+  cards.find(({ purchases }) => purchases.some(({ id }) => id === purchaseId));
+
 /** What pay_card_invoice takes: up to the open invoice, the oldest first. */
 const getUnpaidInvoices = (card: Card, today: Date) =>
   getInvoices(card, today, {
@@ -1400,10 +1389,6 @@ function toNewPurchase(
 }
 
 // Replies ----------------------------------------------------------------------
-// Undefined keys stay out of the JSON.
-
-/** The day in a `@db.Date` column or in a calculation: midnight UTC. */
-const formatCalendarDay = (day: Date) => formatDay(toNoonUtc(day));
 
 const toMonth = (monthStart: Date) => formatMonthKey(getMonthKey(monthStart));
 
@@ -1452,8 +1437,8 @@ function toInvoiceDates(cycles: Card['cycles'], month: number) {
   const { closingDate, dueDate } = getInvoiceDates(cycles, month);
 
   return {
-    closing_date: formatCalendarDay(closingDate),
-    due_date: formatCalendarDay(dueDate),
+    closing_date: formatStoredDay(closingDate),
+    due_date: formatStoredDay(dueDate),
   };
 }
 
@@ -1466,8 +1451,8 @@ const toOwed = ({ balance, creditOut }: Invoice) => ({
 const toInvoiceReply = (invoice: Invoice) => ({
   month: formatMonthKey(invoice.month),
   status: invoice.status,
-  closing_date: formatCalendarDay(invoice.closingDate),
-  due_date: formatCalendarDay(invoice.dueDate),
+  closing_date: formatStoredDay(invoice.closingDate),
+  due_date: formatStoredDay(invoice.dueDate),
   total: invoice.total,
   ...toOwed(invoice),
   forecast: invoice.forecast || undefined,
@@ -1572,6 +1557,6 @@ const toChargeReply = (
   description: charge.description,
   value: charge.value,
   category: toCategoryName(charge.category, categories),
-  first_charge_date: formatCalendarDay(charge.firstChargeDate),
-  next_charge_date: formatCalendarDay(getNextChargeDate(charge, today)),
+  first_charge_date: formatStoredDay(charge.firstChargeDate),
+  next_charge_date: formatStoredDay(getNextChargeDate(charge, today)),
 });

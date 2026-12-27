@@ -12,13 +12,14 @@ import {
   fromCents,
   getMonthKey,
   getMonthStart,
+  getPeriodEnd,
   getToday,
   isInPeriod,
   parseMonthKey,
   toCents,
   toNoonUtc,
 } from 'src/shared/calendar';
-import { MAX_DATE_DISTANCE_MONTHS, addDays } from '../cards/card-calculations';
+import { MAX_DATE_DISTANCE_MONTHS } from '../cards/card-calculations';
 import {
   SYSTEM_KEYS_OUT_OF_TOTALS,
   countsInTab,
@@ -195,11 +196,10 @@ export class CategoriesService {
     const [categories, cards, transactions] = await Promise.all([
       this.categoriesRepository.findMany(userId),
       this.creditCardsRepository.findManyByUserId(userId),
-      // A day in São Paulo ends up to 3 hours into the next one in UTC.
       this.transactionsRepository.findManyForSummary(
         userId,
         from,
-        addDays(to, 2),
+        getPeriodEnd(to),
       ),
     ]);
 

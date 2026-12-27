@@ -2,8 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
 import { TransactionsRepository } from 'src/database/repositories/transactions.repositories';
-import { isInPeriod } from 'src/shared/calendar';
-import { addDays } from '../cards/card-calculations';
+import { getPeriodEnd, isInPeriod } from 'src/shared/calendar';
 import { ValidateBankAccountOwnershipService } from '../bank-accounts/validate-bank-account-ownership.service';
 import { ValidateCategoryOwnershipService } from '../categories/validate-category-ownership.service';
 import { TransactionType } from './entities/transaction.entity';
@@ -59,8 +58,7 @@ export class TransactionsService {
     const { from, to } = filters;
     const transactions = await this.transactionsRepository.findManyByPeriod(
       userId,
-      // A day in São Paulo ends up to 3 hours into the next one in UTC.
-      { ...filters, to: addDays(to, 2) },
+      { ...filters, to: getPeriodEnd(to) },
     );
 
     return transactions.filter(({ date }) => isInPeriod(date, from, to));

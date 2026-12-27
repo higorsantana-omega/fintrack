@@ -46,6 +46,13 @@ export const dayField = (description: string) => ({
   description,
 });
 
+export const dayOfMonthField = (description: string) => ({
+  type: 'integer',
+  minimum: 1,
+  maximum: 31,
+  description,
+});
+
 export const monthField = (description: string) => ({
   type: 'string',
   pattern: MONTH_PATTERN.source,

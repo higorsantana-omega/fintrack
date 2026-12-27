@@ -26,6 +26,7 @@ import { LinkedTransactionService } from '../linked-transaction';
 import {
   findRecords,
   getFullName,
+  notFound,
   parseReference,
   toCardRecords,
   toReference,
@@ -36,6 +37,7 @@ import { AccountsTools, toAccountReply } from './accounts.tools';
 import { BorrowersTools, toBorrowerDetailReply } from './borrowers.tools';
 import {
   CardsTools,
+  findPurchaseOwner,
   reachesClosedInvoice,
   toActiveChargeReplies,
   toCardSettings,
@@ -231,16 +233,17 @@ Quando a exclusão mexe em mais coisas, volta uma prévia e nada muda. Conte tud
     if (!transaction) throw notFound('lançamento em conta', input.record);
 
     const isLinked = !!getLink(transaction);
+    const [names, changes] = await Promise.all([
+      this.transactionsTools.findNames(userId, transaction.categoryId),
+      isLinked
+        ? this.linkedTransactionService.previewChange(userId, transaction)
+        : undefined,
+    ]);
 
     return {
       ids: { transaction_id: id },
-      record: toTransactionReply(
-        transaction,
-        await this.transactionsTools.findNames(userId, transaction.categoryId),
-      ),
-      changes: isLinked
-        ? await this.linkedTransactionService.previewChange(userId, transaction)
-        : undefined,
+      record: toTransactionReply(transaction, names),
+      changes,
       needsConfirmation: isLinked,
       remove: () => this.transactionsService.remove(userId, id),
     };
@@ -421,9 +424,7 @@ Quando a exclusão mexe em mais coisas, volta uma prévia e nada muda. Conte tud
     const today = getToday();
     const id = parseReference('record', 'card_purchase', input.record);
     const cards = await this.cardsTools.findCards(userId);
-    const owner = cards.find(({ purchases }) =>
-      purchases.some((purchase) => purchase.id === id),
-    );
+    const owner = findPurchaseOwner(cards, id);
     if (!owner) throw notFound('compra no cartão', input.record);
 
     const [{ card, purchase }, categories] = await Promise.all([
@@ -664,11 +665,6 @@ function getDestinationObstacle(
     return 'é do sistema e não recebe itens de outra categoria';
   }
 }
-
-const notFound = (label: string, reference: string) =>
-  new NotFoundException(
-    `Nada foi feito. Não existe ${label} com a referência "${reference}".`,
-  );
 
 const toMonthLimit = ({ month, amount }: { month: Date; amount: number }) => ({
   month: formatMonthKey(getMonthKey(month)),

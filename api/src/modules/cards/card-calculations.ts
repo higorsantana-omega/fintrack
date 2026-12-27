@@ -87,6 +87,7 @@ export type CardsSeriesPoint = Omit<CardSeriesPoint, 'balance' | 'status'>;
 
 export const SERIES_MONTHS_AROUND = 6;
 export const REMINDER_DAYS_BEFORE_DUE = 5;
+const MAX_DAYS_BETWEEN_CHARGES = 31;
 
 // Invoices are walked month by month from the oldest entry, so purchase and
 // payment dates stay within this many months of today.
@@ -324,8 +325,11 @@ export function getNextChargeDate(
   const after =
     rule.materializedThrough > today ? rule.materializedThrough : today;
 
-  // Two charges are never more than 31 days apart.
-  return getChargeDates(rule, after, addDays(after, 31))[0];
+  return getChargeDates(
+    rule,
+    after,
+    addDays(after, MAX_DAYS_BETWEEN_CHARGES),
+  )[0];
 }
 
 /** Charges not yet turned into purchases whose invoice is due up to the month. */

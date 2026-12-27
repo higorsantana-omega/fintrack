@@ -32,6 +32,10 @@ export function isInPeriod(instant: Date, from: Date, to: Date) {
   return day >= from && day <= to;
 }
 
+/** The end of a query that takes in the whole last day: in UTC, a day in São Paulo ends up to 3 hours into the next one. */
+export const getPeriodEnd = (lastDay: Date) =>
+  new Date(lastDay.getTime() + 2 * 24 * 60 * 60 * 1000);
+
 export function toNoonUtc(calendarDate: Date) {
   return new Date(
     Date.UTC(

@@ -23,9 +23,14 @@ import {
 import { BankAccountsService } from '../bank-accounts/bank-accounts.service';
 import { getInvoices, hasBalanceToPay } from '../cards/card-calculations';
 import { CardsService } from '../cards/cards.service';
-import { getBorrowerBalance, getDebtState } from '../debts/debt-calculations';
+import {
+  findEntry,
+  getBorrowerBalance,
+  getDebtState,
+} from '../debts/debt-calculations';
 import {
   getGoalStatus,
+  getMissingAmount,
   getPendingMonths,
   getTotalSaved,
 } from '../goals/goal-calculations';
@@ -317,7 +322,7 @@ export function getChangedBalances(
     .filter(({ before, after }) => before !== after);
 }
 
-// The linked records, before and after. Undefined keys stay out of the JSON. ---
+// The linked records, before and after -----------------------------------------
 
 function compareCard(card: CardWithRelations, change: Change, today: Date) {
   return {
@@ -363,17 +368,13 @@ function toDebtState(
   today: Date,
 ) {
   const state = getDebtState(debt, today);
-  const paymentIds = new Set(
-    debt.installments.map(({ paymentTransactionId }) => paymentTransactionId),
-  );
 
   return {
     status: state.status,
     open_installments: state.openNumbers.length,
     remaining_value: state.remaining,
     ends_in: state.endsIn,
-    // The money that came in with the debt is the one that pays nothing.
-    entry_value: debt.transactions.find(({ id }) => !paymentIds.has(id))?.value,
+    entry_value: findEntry(debt)?.value,
   };
 }
 
@@ -390,9 +391,7 @@ function compareGoal(
     return {
       status: getGoalStatus(version, today).status,
       total_saved: totalSaved,
-      missing_amount: fromCents(
-        Math.max(0, toCents(version.targetAmount) - toCents(totalSaved)),
-      ),
+      missing_amount: getMissingAmount(version.targetAmount, totalSaved),
       pending_months: getPendingMonths(version, today).map(formatMonthKey),
       returned_to_accounts: returned.length > 0 ? returned : undefined,
     };

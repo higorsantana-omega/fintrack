@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { TransactionType } from '@prisma/client';
 import { isUUID } from 'class-validator';
 import { fromCents, toCents } from 'src/shared/calendar';
@@ -13,7 +13,7 @@ import {
 import { getCategoryName } from '../categories/category-labels';
 import { ToolReply } from './tool';
 
-const MAX_CANDIDATES = 20;
+export const MAX_CANDIDATES = 20;
 
 // What a reference can point to, and the tool that creates and edits it.
 const KINDS = {
@@ -409,6 +409,11 @@ export const getFullName = ({
 /** Whether a text contains what the person typed, whatever the accents and case. */
 export const includesText = (text: string, typed: string) =>
   plain(text).includes(plain(typed));
+
+export const notFound = (label: string, reference: string) =>
+  new NotFoundException(
+    `Nada foi feito. Não existe ${label} com a referência "${reference}".`,
+  );
 
 function toCandidates(options: Option[]) {
   // Cutting the categories would hide the right one: they are about 80.

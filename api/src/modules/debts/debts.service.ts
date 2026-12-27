@@ -34,6 +34,7 @@ import { UpdateExpectedValueDto } from './dto/update-expected-value.dto';
 import {
   DebtInstallment,
   InstallmentsPlan,
+  findEntry,
   getDebtState,
   getNewInstallmentRows,
   getPaymentName,
@@ -118,13 +119,7 @@ export class DebtsService {
     const payments = new Map(
       debt.transactions.map((transaction) => [transaction.id, transaction]),
     );
-    const paymentIds = new Set(
-      debt.installments.map(({ paymentTransactionId }) => paymentTransactionId),
-    );
-    const entry = debt.transactions.find(
-      // The type can be edited, so what tells the entry apart is paying nothing.
-      ({ id }) => !paymentIds.has(id),
-    );
+    const entry = findEntry(debt);
 
     return {
       ...this.toDebtView(debt, today),

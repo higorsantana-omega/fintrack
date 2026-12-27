@@ -15,13 +15,15 @@ import {
   ResolveReminderDto,
 } from '../../goals/dto/resolve-reminder.dto';
 import { UpdateGoalDto } from '../../goals/dto/update-goal.dto';
+import { getMissingAmount } from '../../goals/goal-calculations';
 import { GoalsService } from '../../goals/goals.service';
 import { askConfirmation, confirmationCodeField } from '../confirmation';
-import { formatDay, getTodayForApi, parseDay } from '../days';
+import { formatDay, formatStoredDay, getTodayForApi, parseDay } from '../days';
 import {
   actionField,
   amountField,
   dayField,
+  dayOfMonthField,
   isEdit,
   monthField,
   nameField,
@@ -97,13 +99,9 @@ Criar uma meta não tira dinheiro da conta. Se a pessoa não disse o prazo, a co
             description:
               'Quanto ela já tinha guardado para isso antes de criar a meta, em reais. Não sai de nenhuma conta. Omita ao criar se não tinha nada. Para somar dinheiro guardado depois, use add_goal_contribution.',
           },
-          contribution_day: {
-            type: 'integer',
-            minimum: 1,
-            maximum: 31,
-            description:
-              'O dia do mês em que ela pretende guardar, de 1 a 31. Obrigatório ao criar.',
-          },
+          contribution_day: dayOfMonthField(
+            'O dia do mês em que ela pretende guardar, de 1 a 31. Obrigatório ao criar.',
+          ),
           start_date: dayField(
             'Primeiro dia da meta, YYYY-MM-DD. Omita para hoje ao criar.',
           ),
@@ -594,9 +592,6 @@ const refuseClosed = <T extends GoalView>(goal: T) => ({
   }[goal.status],
 });
 
-/** A `@db.Date` column: midnight UTC of the day itself. */
-const formatStoredDay = (day: Date) => formatDay(toNoonUtc(day));
-
 export const toGoalReply = (goal: GoalView) => ({
   ref: toReference('goal', goal.id),
   name: goal.name,
@@ -604,9 +599,7 @@ export const toGoalReply = (goal: GoalView) => ({
   target_reached: goal.targetReached,
   target_amount: goal.targetAmount,
   total_saved: goal.totalSaved,
-  missing_amount: fromCents(
-    Math.max(0, toCents(goal.targetAmount) - toCents(goal.totalSaved)),
-  ),
+  missing_amount: getMissingAmount(goal.targetAmount, goal.totalSaved),
   monthly_contribution: goal.monthlyContribution,
   initial_saved: goal.initialSaved,
   contribution_day: goal.contributionDay,

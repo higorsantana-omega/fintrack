@@ -1,13 +1,13 @@
-import {
-  BadRequestException,
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { WishlistItemStatus } from '@prisma/client';
 import { CardWithRelations } from 'src/database/repositories/credit-cards.repositories';
 import { TransactionsRepository } from 'src/database/repositories/transactions.repositories';
-import { formatMonthKey, getToday, toCalendarDate } from 'src/shared/calendar';
+import {
+  formatMonthKey,
+  getPeriodEnd,
+  getToday,
+  toCalendarDate,
+} from 'src/shared/calendar';
 import { BankAccountsService } from '../../bank-accounts/bank-accounts.service';
 import {
   addDays,
@@ -44,6 +44,7 @@ import {
   actionField,
   amountField,
   dayField,
+  dayOfMonthField,
   isEdit,
   monthField,
   nameField,
@@ -56,6 +57,7 @@ import {
   askIfNameExists,
   findRecords,
   getFullName,
+  notFound,
   parseReference,
   toAccountRecords,
   toCardRecords,
@@ -64,7 +66,7 @@ import {
 } from '../names';
 import { toDto } from '../to-dto';
 import { Tool, ToolReply } from '../tool';
-import { toChangedInvoiceReplies } from './cards.tools';
+import { findPurchaseOwner, toChangedInvoiceReplies } from './cards.tools';
 import { getLink } from './transactions.tools';
 
 const STATUS_NAMES: Record<WishlistItemStatus, string> = {
@@ -87,13 +89,6 @@ const itemField = nameField('O item, pelo nome ou pela referência.');
 const clearable = (field: { type: string; description: string }) => ({
   ...field,
   type: [field.type, 'null'],
-});
-
-const plannedDayField = (description: string) => ({
-  type: 'integer',
-  minimum: 1,
-  maximum: 31,
-  description,
 });
 
 @Injectable()
@@ -187,7 +182,7 @@ Não lança nenhuma despesa.`,
             ),
           ),
           planned_day: clearable(
-            plannedDayField(
+            dayOfMonthField(
               'Dia desse mês, de 1 a 31. Só junto de um mês. null tira só o dia.',
             ),
           ),
@@ -219,7 +214,7 @@ Não lança nenhuma despesa.`,
           planned_month: monthField(
             'O novo mês da compra, YYYY-MM. Só com postpone.',
           ),
-          planned_day: plannedDayField(
+          planned_day: dayOfMonthField(
             'O novo dia, de 1 a 31. Só com postpone. Sem ele, o item fica sem dia.',
           ),
         },
@@ -630,9 +625,7 @@ Um preço não muda depois de gravado, e só dá para registrar o de hoje. O de 
       }));
 
     const day = toCalendarDate(new Date(date));
-    const invoiceMonth =
-      card &&
-      getInvoiceMonth(cards.find(({ id }) => id === card.id).cycles, day);
+    const invoiceMonth = card && getInvoiceMonth(card.cycles, day);
     const expense = {
       name: item.name,
       value: input.value,
@@ -788,15 +781,11 @@ Um preço não muda depois de gravado, e só dá para registrar o de hoje. O de 
     const refuse = (reason: string) => {
       throw new BadRequestException(`Nada foi feito. ${reason}`);
     };
-    const missing = new NotFoundException(
-      `Nada foi feito. Não existe despesa com a referência "${reference}".`,
-    );
+    const missing = notFound('despesa', reference);
 
     if (isOnCard) {
       const cards = await this.findCards(userId);
-      const card = cards.find(({ purchases }) =>
-        purchases.some((purchase) => purchase.id === id),
-      );
+      const card = findPurchaseOwner(cards, id);
       if (!card) throw missing;
 
       const purchase = card.purchases.find((record) => record.id === id);
@@ -842,8 +831,7 @@ Um preço não muda depois de gravado, e só dá para registrar o de hoje. O de 
     const transactions = await this.transactionsRepository.findManyForSummary(
       userId,
       addDays(purchase.day, -SIMILAR_EXPENSE_DAYS),
-      // A day in São Paulo ends up to 3 hours into the next one in UTC.
-      addDays(purchase.day, SIMILAR_EXPENSE_DAYS + 2),
+      getPeriodEnd(addDays(purchase.day, SIMILAR_EXPENSE_DAYS)),
     );
     const expenses = [
       ...transactions

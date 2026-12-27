@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Transaction } from '@prisma/client';
 import { CreditCardsRepository } from 'src/database/repositories/credit-cards.repositories';
 import { TransactionsRepository } from 'src/database/repositories/transactions.repositories';
@@ -27,6 +27,7 @@ import {
   findRecords,
   getFullName,
   includesText,
+  notFound,
   parseReference,
   toAccountRecords,
   toCardRecords,
@@ -190,7 +191,10 @@ Se a pessoa não disse a conta, pergunte. Devolve o registro com a referência. 
   ): Promise<ToolReply> {
     const [names, cards] = await Promise.all([
       this.findNames(userId),
-      this.creditCardsRepository.findManyByUserId(userId),
+      // Only an expense could have been paid with a card.
+      input.type === 'EXPENSE'
+        ? this.creditCardsRepository.findManyByUserId(userId)
+        : [],
     ]);
     const { reply, account, category } = findRecords(
       input,
@@ -198,7 +202,6 @@ Se a pessoa não disse a conta, pergunte. Devolve o registro com a referência. 
         account: {
           kind: 'account',
           records: names.accounts,
-          // Only an expense could have been paid with a card.
           confusedWith: input.type === 'EXPENSE' && {
             kind: 'card',
             records: toCardRecords(cards),
@@ -246,11 +249,7 @@ Se a pessoa não disse a conta, pergunte. Devolve o registro com a referência. 
       input.record_to_edit,
     );
     const current = await this.transactionsRepository.findFirst(userId, id);
-    if (!current) {
-      throw new NotFoundException(
-        `Nada foi feito. Não existe lançamento com a referência "${input.record_to_edit}".`,
-      );
-    }
+    if (!current) throw notFound('lançamento', input.record_to_edit);
 
     const type = input.type ?? current.type;
     const link = getLink(current);
@@ -377,7 +376,6 @@ export function toTransactionReply(
     date: formatDay(transaction.date),
     account: accounts.find(({ id }) => id === transaction.bankAccountId)?.name,
     category: category ? getFullName(category) : null,
-    // Undefined keys stay out of the JSON.
     linked_to: getLink(transaction),
   };
 }

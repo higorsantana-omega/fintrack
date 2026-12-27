@@ -62,7 +62,6 @@ export type DebtState = {
   /** Month of the last open installment, as YYYY-MM. */
   endsIn: string | null;
   status: DebtStatus;
-  /** Open installments due up to the last reminder day (in 5 days), overdue ones included. */
   reminderNumbers: number[];
   shortcuts: {
     currentMonth: number[];
@@ -184,6 +183,22 @@ function getInstallmentState(
   if (installment.paymentTransactionId !== null) return 'PAID';
 
   return dueDate < today ? 'OVERDUE' : 'OPEN';
+}
+
+/** The transaction of the money that came in with the debt. */
+export function findEntry<T extends { id: string }>({
+  installments,
+  transactions,
+}: {
+  installments: Pick<InstallmentSnapshot, 'paymentTransactionId'>[];
+  transactions: T[];
+}) {
+  const paymentIds = new Set(
+    installments.map(({ paymentTransactionId }) => paymentTransactionId),
+  );
+
+  // The type can be edited, so what tells the entry apart is paying nothing.
+  return transactions.find(({ id }) => !paymentIds.has(id));
 }
 
 export function getDebtState(

@@ -14,7 +14,7 @@ import { CardsService } from '../../cards/cards.service';
 import { DebtsService } from '../../debts/debts.service';
 import { GoalsService } from '../../goals/goals.service';
 import { WishlistService } from '../../wishlist/wishlist.service';
-import { formatDay, parseDay } from '../days';
+import { formatDay, formatStoredDay, parseDay } from '../days';
 import { dayField, pageFields, takePage } from '../fields';
 import { toReference } from '../names';
 import { Tool, ToolReply } from '../tool';
@@ -183,9 +183,8 @@ function readUntil(until?: string) {
   return day;
 }
 
-/** Some due dates are UTC midnight, which `formatDay` would move a day back. */
 function toDue(dueDate: Date) {
-  const day = dueDate.toISOString().slice(0, 10);
+  const day = formatStoredDay(dueDate);
 
   return {
     due_date: day,

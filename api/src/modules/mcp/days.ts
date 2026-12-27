@@ -39,6 +39,9 @@ export function formatDay(instant: Date) {
   return toCalendarDate(instant).toISOString().slice(0, 10);
 }
 
+/** The day in a `@db.Date` column or in a calculation: midnight UTC. */
+export const formatStoredDay = (day: Date) => formatDay(toNoonUtc(day));
+
 /**
  * The calendar days a read covers: the two sent, or the current month. The
  * reply carries `period`, which also corrects a model that is on another day.
@@ -77,8 +80,8 @@ export function readPeriod(
     from,
     to,
     period: {
-      from: formatDay(toNoonUtc(from)),
-      to: formatDay(toNoonUtc(to)),
+      from: formatStoredDay(from),
+      to: formatStoredDay(to),
       today: formatDay(now),
       today_weekday: weekdayFormatter.format(now),
     },

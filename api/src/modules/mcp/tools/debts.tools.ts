@@ -13,6 +13,7 @@ import {
   actionField,
   amountField,
   dayField,
+  dayOfMonthField,
   isEdit,
   monthField,
   nameField,
@@ -21,6 +22,7 @@ import {
   takePage,
 } from '../fields';
 import {
+  MAX_CANDIDATES,
   askIfNameExists,
   findRecords,
   toAccountRecords,
@@ -29,8 +31,6 @@ import {
 import { toDto } from '../to-dto';
 import { Tool, ToolReply } from '../tool';
 
-const MAX_CANDIDATES = 20;
-
 const installmentNumberField = (description: string) => ({
   type: 'integer',
   minimum: 1,
@@ -38,10 +38,10 @@ const installmentNumberField = (description: string) => ({
   description,
 });
 
-const logger = new Logger('DebtsTools');
-
 @Injectable()
 export class DebtsTools {
+  private readonly logger = new Logger(DebtsTools.name);
+
   constructor(
     private readonly debtsService: DebtsService,
     private readonly bankAccountsService: BankAccountsService,
@@ -96,13 +96,9 @@ Diminuir a quantidade de parcelas, ou trocar o valor de parcelas que eram difere
           installments_count: installmentNumberField(
             'Quantas parcelas a dívida tem no total, contando as já pagas. Obrigatório ao criar.',
           ),
-          due_day: {
-            type: 'integer',
-            minimum: 1,
-            maximum: 31,
-            description:
-              'O dia do mês em que a parcela vence, de 1 a 31. Obrigatório ao criar.',
-          },
+          due_day: dayOfMonthField(
+            'O dia do mês em que a parcela vence, de 1 a 31. Obrigatório ao criar.',
+          ),
           next_installment: installmentNumberField(
             'O número da próxima parcela a pagar: 19 se 18 já foram pagas. Omita ao criar se nenhuma foi paga. Ao editar, envie junto next_installment_month.',
           ),
@@ -352,7 +348,7 @@ Se a pessoa não disse a conta, pergunte. Conte qual parcela foi paga, o valor, 
       } catch (error) {
         if (!hasFields) throw error;
 
-        logger.error('The second part of save_debt failed', error.stack);
+        this.logger.error('The second part of save_debt failed', error.stack);
         return {
           status: 'done',
           message:
@@ -585,7 +581,7 @@ const toDebtReply = (debt: DebtView) => ({
   paid_count: debt.paidCount,
   remaining_value: debt.remaining,
   ends_in: debt.endsIn,
-  // Undefined keys stay out of the JSON: a debt paid off has no next one.
+  // A debt paid off has no next one.
   next_installment: debt.nextInstallment?.number,
   next_installment_month: debt.nextInstallment?.month,
   next_due_date:
