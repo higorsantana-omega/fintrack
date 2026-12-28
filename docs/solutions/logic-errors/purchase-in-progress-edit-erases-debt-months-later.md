@@ -43,7 +43,7 @@ const currentInstallment = hasNumber
   : purchase.currentInstallment;
 ```
 
-That refusal returns the fields to record the purchase again. Only the open and the last closed invoices take one, so a number given for an older invoice is moved forward to the last closed one. When the installments have already ended there is nothing to return.
+That refusal returns the fields to record the purchase again, unless recording it again on the same card would drop installments from closed invoices: what was paid there would become credit, and what is overdue would be gone. The message then names those invoices and gives the number that fits the open one. Only the open and the last closed invoices take a purchase in progress, so a number given for an older invoice is moved forward to the last closed one, and the message says which installments stay out. When the installments have already ended there is nothing to return.
 
 ## Why This Works
 The invoice of a purchase in progress never changes after it is recorded, but "the open invoice" moves every month. A number without its month is ambiguous as soon as one invoice closes. On the day of recording both invoices are usually the same, which is why the defect cannot show up in a test that never moves the clock.

@@ -924,7 +924,10 @@ describe('MCP tools for cards', () => {
       // Two months later the open invoice, due in June, holds installment 6.
       setNow('2026-05-18T15:00:00.000Z');
 
-      const { record_again } = await edit(ref, { card: 'Inter' });
+      const { message, record_again } = await edit(ref, { card: 'Inter' });
+      expect(message).toContain(
+        'A nova começa na parcela 5, na fatura de 2026-05. Fica de fora: parcela 4, R$ 200.00 no total, porque o fintrack só aceita a partir da última fatura fechada. Pergunte à pessoa se é isso.',
+      );
       const { purchase } = await call('save_card_purchase', record_again);
 
       const [, moved] = await findPurchases();
@@ -950,16 +953,21 @@ describe('MCP tools for cards', () => {
       // The invoice due in June is the open one, two months after the first.
       setNow('2026-05-18T15:00:00.000Z');
 
-      const { record_again } = await edit(ref, {
+      const { message, record_again } = await edit(ref, {
         card: 'Inter',
         current_installment: 7,
       });
+      expect(message).toContain(
+        'A nova começa na parcela 6, na fatura de 2026-05. Com a exclusão, sai do cartão Nubank Roxinho o que esta compra tem nas faturas já fechadas de 2026-04, R$ 200.00 no total.',
+      );
       await expect(
         call('save_card_purchase', record_again),
       ).resolves.toMatchObject({
         status: 'done',
         purchase: { card: 'Inter', total_value: 2000 },
+        // The last closed invoice stays too, with number 6.
         changed_invoices: [
+          { month: '2026-05', after: { amount_still_owed: 200 } },
           { month: '2026-06', after: { amount_still_owed: 200 } },
           { month: '2026-07', after: { amount_still_owed: 200 } },
           { month: '2026-08', after: { amount_still_owed: 200 } },
@@ -967,6 +975,45 @@ describe('MCP tools for cards', () => {
         ],
       });
     });
+
+    it.each([
+      [
+        'whose earlier invoice is still open',
+        {},
+        { closing_day: 18, due_day: 29 },
+        { current_installment: 4, invoice_month: '2026-03' },
+        1400,
+      ],
+      [
+        'where the same installment is in the next month',
+        {
+          current_installment: 1,
+          invoice_month: '2026-03',
+          date: '2026-02-10',
+        },
+        { closing_day: 5, due_day: 1 },
+        { current_installment: 1, invoice_month: '2026-04' },
+        2000,
+      ],
+    ])(
+      'moves it whole, without a warning, to a card %s',
+      async (_, recorded, cycle, again, owed) => {
+        setNow('2026-03-10T15:00:00.000Z');
+        const ref = await createPhone(recorded);
+        const inter = await createCard('Inter', cycle);
+
+        const { message, record_again } = await edit(ref, { card: 'Inter' });
+
+        expect(message).not.toContain('Com a exclusão');
+        expect(message).not.toContain('Fica de fora');
+        expect(record_again).toMatchObject(again);
+        await expect(
+          call('save_card_purchase', record_again),
+        ).resolves.toMatchObject({ status: 'done' });
+        const { card } = await call('get_cards', { card: inter });
+        expect(card.limit_used).toBe(owed);
+      },
+    );
 
     // Recorded in March as 4 of 10 in the April invoice, so three months later
     // the July one is open and holds number 7.
@@ -1040,11 +1087,12 @@ describe('MCP tools for cards', () => {
       async (current_installment, owed) => {
         const ref = await createPhone();
 
-        const { status, record_again } = await edit(ref, {
+        const { status, message, record_again } = await edit(ref, {
           current_installment,
           invoice_month: '2026-03',
         });
         expect(status).toBe('refused');
+        expect(message).not.toContain('A nova começa');
         await call('save_card_purchase', record_again);
         await call('delete_record', {
           record_type: 'card_purchase',
@@ -1084,13 +1132,15 @@ describe('MCP tools for cards', () => {
           after: { current_installment: 1, invoice_month: '2026-04' },
         },
       });
-      await expect(
-        edit(ref, { current_installment: 3 }),
-      ).resolves.toMatchObject({
+      const reply = await edit(ref, { current_installment: 3 });
+      expect(reply).toMatchObject({
         status: 'refused',
-        message: expect.stringContaining('a fatura da parcela atual'),
-        record_again: { current_installment: 3, invoice_month: '2026-07' },
+        message: expect.stringContaining(
+          'sairia do cartão o que ela tem nas faturas já fechadas de 2026-04, 2026-05, R$ 400.00 no total. Só faça isso se a pessoa disser que essas cobranças não existiram. Na fatura aberta, a de 2026-07, cai a parcela 7. Para corrigir o número, envie só current_installment, com o dessa fatura, a partir de 4.',
+        ),
       });
+      // Recording it again would take the closed invoices away.
+      expect(reply).not.toHaveProperty('record_again');
       await expect(
         edit(ref, { current_installment: 11 }),
       ).resolves.toMatchObject({
@@ -1105,6 +1155,232 @@ describe('MCP tools for cards', () => {
         message: expect.stringContaining('a fatura da parcela atual'),
       });
       expect(await findPurchases()).toEqual(before);
+    });
+
+    it.each([
+      [
+        'the number and the month',
+        { current_installment: 1, invoice_month: '2026-01' },
+        [3, 'parcelas 1 a 2, R$ 400.00'],
+      ],
+      [
+        'the month alone',
+        { invoice_month: '2026-01' },
+        [6, 'parcelas 4 a 5, R$ 400.00'],
+      ],
+      [
+        'the month, on another card',
+        { card: 'Inter', invoice_month: '2026-02' },
+        [5, 'parcela 4, R$ 200.00'],
+      ],
+    ])(
+      'says what stays out before the last closed invoice: %s',
+      async (_, input, [current_installment, leftOut]) => {
+        const ref = await createPhone();
+        await createCard('Inter');
+
+        const { message, record_again } = await edit(ref, input);
+
+        expect(record_again).toMatchObject({
+          current_installment,
+          invoice_month: '2026-03',
+        });
+        expect(message).toContain(
+          `A nova começa na parcela ${current_installment}, na fatura de 2026-03. Fica de fora: ${leftOut} no total`,
+        );
+      },
+    );
+
+    it('keeps on the card what is in closed invoices, unless the person says it never existed', async () => {
+      const ref = await createPhone({ installments_count: 5 });
+      const { purchase } = await buy({
+        total_value: 1000,
+        installments_count: 10,
+        date: '2026-02-10',
+      });
+      setNow('2026-05-18T15:00:00.000Z');
+      const before = await findPurchases();
+      const refuse = async (record: string, input: object, reason: string) => {
+        const reply = await edit(record, input);
+        expect(reply).toMatchObject({
+          status: 'refused',
+          message: expect.stringContaining(reason),
+        });
+        expect(reply.message).toContain('Não corrija gravando outra');
+        expect(reply).not.toHaveProperty('record_again');
+        return reply.message;
+      };
+
+      // It began in fintrack: its day decides the invoices.
+      await refuse(purchase.ref, { current_installment: 6 }, 'corrija só date');
+      const message = await refuse(
+        ref,
+        { installments_count: 1 },
+        'nas faturas já fechadas de 2026-04, 2026-05, R$ 400.00 no total',
+      );
+      expect(message).not.toContain('current_installment');
+      await refuse(
+        ref,
+        { invoice_month: '2026-05' },
+        'Nenhuma parcela cai na fatura aberta',
+      );
+      expect(await findPurchases()).toEqual(before);
+
+      // The number is corrected with the month it was recorded in.
+      await expect(
+        edit(ref, { current_installment: 3, invoice_month: '2026-04' }),
+      ).resolves.toMatchObject({
+        status: 'needs_confirmation',
+        preview: { after: { current_installment: 3 } },
+      });
+      // The whole purchase goes along with its day, so nothing is lost.
+      await expect(
+        edit(purchase.ref, { installments_count: 1 }),
+      ).resolves.toMatchObject({
+        record_again: { total_value: 1000, date: '2026-02-10' },
+      });
+    });
+
+    // In the last closed invoice, due in March, since it was recorded.
+    it.each([
+      [
+        'a new purchase that was in progress',
+        { total_value: 2000, installments_count: 10 },
+        { current_installment: 4, invoice_month: '2026-03' },
+        1400,
+      ],
+      [
+        'the same, with the number of the open invoice',
+        { total_value: 2000, installments_count: 10 },
+        { current_installment: 5 },
+        1400,
+      ],
+      [
+        'one payment that was an installment',
+        { total_value: 200 },
+        {
+          installments_count: 10,
+          installment_value: 200,
+          current_installment: 3,
+          invoice_month: '2026-03',
+        },
+        1600,
+      ],
+      [
+        'installments that were one payment',
+        {
+          installment_value: 200,
+          installments_count: 10,
+          current_installment: 1,
+          invoice_month: '2026-03',
+        },
+        { installments_count: 1, total_value: 200 },
+        200,
+      ],
+    ])(
+      'offers to record it again when nothing is lost: %s',
+      async (_, recorded, input, owed) => {
+        const { purchase } = await buy({ date: '2026-02-10', ...recorded });
+
+        const { message, record_again } = await edit(purchase.ref, input);
+        expect(message).not.toContain('Com a exclusão');
+        expect(message).not.toContain('Fica de fora');
+        await expect(
+          call('save_card_purchase', record_again),
+        ).resolves.toMatchObject({ status: 'done' });
+        await confirm('delete_record', {
+          record_type: 'card_purchase',
+          record: purchase.ref,
+        });
+
+        const { card, invoices } = await call('get_cards', { card: roxinho });
+        expect(card.limit_used).toBe(owed);
+        expect(
+          invoices.find(({ amount_still_owed }) => amount_still_owed > 0),
+        ).toMatchObject({ month: '2026-03', amount_still_owed: 200 });
+      },
+    );
+
+    it('refuses a day that does not exist before it gives the data to record again', async () => {
+      const ref = await createPhone();
+      await createCard('Inter');
+
+      const reply = await edit(ref, { card: 'Inter', date: '2026-02-31' });
+
+      expect(reply).toMatchObject({
+        status: 'refused',
+        message: expect.stringContaining('um dia que existe'),
+      });
+      expect(reply).not.toHaveProperty('record_again');
+    });
+
+    it('moves it to the invoice of the purchase day on a card that closes earlier', async () => {
+      const { purchase } = await buy({
+        installment_value: 200,
+        installments_count: 10,
+        current_installment: 1,
+        date: '2026-03-10',
+      });
+      await createCard('Inter', { closing_day: 5, due_day: 1 });
+
+      const { record_again } = await edit(purchase.ref, { card: 'Inter' });
+
+      expect(record_again).toMatchObject({
+        current_installment: 1,
+        invoice_month: '2026-05',
+      });
+      // The invoice the person named had already closed on that day.
+      await expect(
+        edit(purchase.ref, { card: 'Inter', invoice_month: '2026-04' }),
+      ).resolves.toMatchObject({
+        message: expect.stringContaining(
+          'A nova começa na parcela 1, na fatura de 2026-05. Pergunte à pessoa se é isso.',
+        ),
+        record_again,
+      });
+      await expect(
+        call('save_card_purchase', record_again),
+      ).resolves.toMatchObject({ status: 'done' });
+    });
+
+    it('counts every closed invoice that leaves the card, not only the skipped number', async () => {
+      const ref = await createPhone();
+      await createCard('Inter');
+      setNow('2026-06-18T15:00:00.000Z');
+
+      // The number and the month are the ones already recorded.
+      const { message, record_again } = await edit(ref, {
+        card: 'Inter',
+        current_installment: 5,
+        invoice_month: '2026-05',
+      });
+
+      expect(record_again).toMatchObject({
+        current_installment: 6,
+        invoice_month: '2026-06',
+      });
+      expect(message).toContain(
+        'nas faturas já fechadas de 2026-04, 2026-05, R$ 400.00 no total',
+      );
+      expect(message).not.toContain('Fica de fora');
+    });
+
+    it('refuses any change in a purchase of an archived card', async () => {
+      const { purchase } = await buy({ total_value: 200 });
+      await createCard('Inter');
+      await prisma.creditCard.updateMany({
+        where: { name: 'Nubank Roxinho' },
+        data: { archivedAt: new Date('2026-03-18T15:00:00.000Z') },
+      });
+
+      // The one recorded there could not be deleted, and would be on two cards.
+      const reply = await edit(purchase.ref, { card: 'Inter' });
+
+      expect(reply).toMatchObject({
+        status: 'refused',
+        message: expect.stringContaining('está arquivado'),
+      });
+      expect(reply).not.toHaveProperty('record_again');
     });
 
     it('offers no data to record again a purchase in progress that already ended', async () => {
@@ -1122,10 +1398,54 @@ describe('MCP tools for cards', () => {
       const reply = await edit(ref, { card: 'Inter' });
       expect(reply).toMatchObject({
         status: 'refused',
-        message: expect.stringContaining('já terminou'),
+        message: expect.stringContaining(
+          'no cartão Inter, a última parcela cairia antes da última fatura fechada',
+        ),
       });
       expect(reply.message).not.toContain('record_again');
       expect(reply).not.toHaveProperty('record_again');
+
+      // On its own card, there is no number left to correct.
+      const ended = await edit(ref, {
+        current_installment: 5,
+        invoice_month: '2026-01',
+      });
+      expect(ended).toMatchObject({
+        status: 'refused',
+        message: expect.stringContaining(
+          'Pergunte à pessoa se a compra já terminou: se for isso, exclua esta com delete_record.',
+        ),
+      });
+      expect(ended.message).not.toContain('envie só current_installment');
+      expect(ended).not.toHaveProperty('record_again');
+    });
+
+    it('says how to divide one payment of an old invoice into installments', async () => {
+      const { purchase } = await buy({ total_value: 200, date: '2026-02-10' });
+      setNow('2026-05-18T15:00:00.000Z');
+      const input = {
+        installments_count: 10,
+        installment_value: 200,
+        date: '2025-12-10',
+      };
+
+      await expect(
+        edit(purchase.ref, {
+          ...input,
+          current_installment: 3,
+          invoice_month: '2026-03',
+        }),
+      ).resolves.toMatchObject({
+        message: expect.stringContaining(
+          'envie de novo sem current_installment e sem invoice_month',
+        ),
+      });
+      const { record_again } = await edit(purchase.ref, input);
+      const { purchase: again } = await call(
+        'save_card_purchase',
+        record_again,
+      );
+      expect(again).toMatchObject({ total_value: 2000, date: '2025-12-10' });
     });
 
     it('refuses to change installments into one payment, with the data to record it again', async () => {
@@ -1174,6 +1494,7 @@ describe('MCP tools for cards', () => {
           installment_value: 30,
           current_installment: 2,
           invoice_month: '2026-03',
+          date: '2026-02-10',
         },
         {
           installment_value: 30,
