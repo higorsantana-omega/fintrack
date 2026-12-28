@@ -2,7 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { TransactionType } from '@prisma/client';
 import { isUUID } from 'class-validator';
 import { fromCents, toCents } from 'src/shared/calendar';
-import { plain } from 'src/shared/text';
+import { isSameName, plain } from 'src/shared/text';
 import {
   CARD_PAYMENT_CATEGORY_KEY,
   DEBT_CATEGORY_KEY,
@@ -155,7 +155,7 @@ export function askIfNameExists(
   const sameName = records
     .map((record) => ({ kind, record }))
     .filter(
-      (option) => isUsable(option) && plain(option.record.name) === plain(name),
+      (option) => isUsable(option) && isSameName(option.record.name, name),
     );
   if (sameName.length === 0) return;
 
@@ -294,8 +294,11 @@ function find(
       : { problem: explainUnavailable([option]) };
   }
 
-  const isComplete = ({ record }: Option) =>
-    [record.name, getFullName(record)].some((name) => plain(name) === typed);
+  const getNames = ({ record }: Option) => [record.name, getFullName(record)];
+  const isComplete = (option: Option) =>
+    getNames(option).some((name) => isSameName(name, value));
+  const hasOtherAccent = (option: Option) =>
+    getNames(option).some((name) => plain(name) === typed);
   // A complete name leaves out the longer ones that contain it.
   const match = (options: Option[]) => {
     const complete = options.filter(isComplete);
@@ -331,9 +334,13 @@ function find(
       return ask(`"${value}" serve para mais de um registro.`, matches);
     }
 
+    if (meant.length > 0 && theirs.length === 0) {
+      return ask(explainUnavailable(meant), matches);
+    }
+
     return ask(
-      meant.length > 0 && theirs.length === 0
-        ? explainUnavailable(meant)
+      mine.some(hasOtherAccent)
+        ? `Não existe ${label} com o nome "${value}", só com outro acento. Pergunte à pessoa se é o mesmo registro.`
         : `"${value}" não é um nome completo.`,
       matches,
     );

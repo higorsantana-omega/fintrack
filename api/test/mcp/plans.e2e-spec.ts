@@ -1141,6 +1141,25 @@ describe('MCP tools for goals, debts and borrowers', () => {
       expect(await getBalance('Nubank')).toBe(4900);
     });
 
+    it('asks before writing on a name with another accent, and takes both', async () => {
+      await createBorrower({ name: 'Avó' });
+      const loan = { kind: 'LEND', borrower: 'Avô', value: 100 };
+
+      await expect(
+        expectNothingWritten(() => move(loan)),
+      ).resolves.toMatchObject({
+        status: 'needs_choice',
+        message: expect.stringContaining('só com outro acento'),
+        choices: [{ field: 'borrower', candidates: [{ name: 'Avó' }] }],
+      });
+
+      await createBorrower({ name: 'Avô' });
+      await expect(move(loan)).resolves.toMatchObject({
+        status: 'done',
+        borrower: { name: 'Avô', owes: 100 },
+      });
+    });
+
     it('asks for the person and the account in one reply', async () => {
       await createBorrower();
 

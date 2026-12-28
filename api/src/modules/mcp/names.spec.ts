@@ -54,6 +54,43 @@ describe('findRecords', () => {
       expect(findBorrower('ana', 'Ana Paula', 'Ana').borrower.id).toBe(uuid(1));
     });
 
+    it.each([
+      ['Avô', ['Avó', 'Avô'], 1],
+      ['avó', ['Avó', 'Avô'], 0],
+      // Typed with some accents missing, or registered without them.
+      ['Jose Antônio', ['José Antônio'], 0],
+      ['Avô', ['Avo'], 0],
+      ['José Antonio', ['Jose Antônio'], 0],
+      ['Itáu', ['Itaú'], 0],
+      ['Vô 👴🏽', ['Vô 👴🏽'], 0],
+    ])('finds %p among %p', (borrower, names, index) => {
+      expect(findBorrower(borrower, ...names).borrower.id).toBe(uuid(index));
+    });
+
+    it('asks when the only similar name has another accent', () => {
+      const found = findBorrower('avô', 'Avó', 'Bruno');
+
+      expect(found.borrower).toBeUndefined();
+      expect(found.reply).toEqual({
+        status: 'needs_choice',
+        message:
+          'Nada foi feito. Não existe pessoa com o nome "avô", só com outro acento. Pergunte à pessoa se é o mesmo registro.',
+        choices: [
+          {
+            field: 'borrower',
+            candidates: [{ ref: `borrower:${uuid(0)}`, name: 'Avó' }],
+          },
+        ],
+      });
+    });
+
+    it('asks which one when the name comes without the accent', () => {
+      const { reply } = findBorrower('avo', 'Avó', 'Avô');
+
+      expect(reply.message).toContain('"avo" serve para mais de um registro.');
+      expect(reply.choices[0].candidates).toHaveLength(2);
+    });
+
     it('returns the only similar record as a candidate, never as the answer', () => {
       const found = findBorrower('ana', 'Ana Paula', 'Bruno');
 
@@ -577,6 +614,20 @@ describe('askIfNameExists', () => {
       });
     },
   );
+
+  it.each([['Reserva 💰'], ['Itáu 💰']])('knows %p by its emoji', (name) => {
+    const records = [named(1, 'Reserva 💰'), named(2, 'Itaú 💰')];
+
+    expect(askIfNameExists('account', name, records)).toMatchObject({
+      status: 'needs_choice',
+    });
+  });
+
+  it('accepts a name with another accent', () => {
+    expect(
+      askIfNameExists('borrower', 'Avô', [named(1, 'Avó')]),
+    ).toBeUndefined();
+  });
 
   it('accepts a name that is only a piece of another', () => {
     expect(
