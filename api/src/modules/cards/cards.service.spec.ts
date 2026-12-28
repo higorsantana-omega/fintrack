@@ -65,6 +65,7 @@ function purchase(
     description: 'Mercado',
     totalValue: value,
     purchaseDate: noon(`${month}-01`),
+    createdAt: noon(`${month}-01`),
     installmentsCount: 1,
     currentInstallment: 1,
     anchorInvoiceMonth: null,

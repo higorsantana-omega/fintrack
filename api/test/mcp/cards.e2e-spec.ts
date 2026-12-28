@@ -2136,6 +2136,57 @@ describe('MCP tools for cards', () => {
       }
     });
 
+    it('gives the last purchase recorded first within a day, and the site the first one', async () => {
+      const names = ['Pão', 'Leite', 'Ovos', 'Café', 'Suco'];
+      const refs = [];
+      for (const description of names) {
+        const { purchase } = await buy({ description, total_value: 10 });
+        refs.push(purchase.ref);
+      }
+      // An edit moves the row to another place in the table.
+      await call('save_card_purchase', {
+        action: 'edit',
+        record_to_edit: refs[0],
+        total_value: 9,
+      });
+
+      const { purchases } = await call('get_cards', { card: roxinho });
+      expect(purchases.items.map(({ description }) => description)).toEqual(
+        [...names].reverse(),
+      );
+      const { invoices } = await site('get', `/cards/${idOf(roxinho)}`);
+      const { entries } = invoices.find(({ month }) => month === '2026-04');
+      expect(entries.map(({ description }) => description)).toEqual(names);
+    });
+
+    it('keeps the payments of a day in the order of recording, and the account of the last one', async () => {
+      await buy({ total_value: 100, date: '2026-02-10' });
+      const refs = [];
+      for (const account of ['Conta', 'Inter', 'Caixa']) {
+        await createAccount(account);
+        const { payment } = await call('pay_card_invoice', {
+          card: roxinho,
+          account,
+          month: '2026-03',
+          value: 10,
+        });
+        refs.push(payment.ref);
+      }
+      await call('save_transaction', {
+        action: 'edit',
+        record_to_edit: refs[0],
+        name: 'Primeiro pagamento',
+      });
+
+      const { payments } = await call('get_cards', { card: roxinho });
+      expect(payments.map(({ ref }) => ref)).toEqual(refs);
+      const card = await site('get', `/cards/${idOf(roxinho)}`);
+      const caixa = await prisma.bankAccount.findFirst({
+        where: { name: 'Caixa', user: { email: ana.email } },
+      });
+      expect(card.lastPaymentBankAccountId).toBe(caixa.id);
+    });
+
     it('stays under 40 thousand characters with 13 invoices of 40 purchases', async () => {
       const { id: categoryId } = await prisma.category.findFirst({
         where: { key: 'household_items', user: { email: ana.email } },

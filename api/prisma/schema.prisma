@@ -137,6 +137,7 @@ model Transaction {
   value            Float
   date             DateTime
   type             TransactionType
+  createdAt        DateTime        @default(now())
 
   user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   bankAccount      BankAccount       @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)

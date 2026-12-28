@@ -17,6 +17,7 @@ import {
   getToday,
   isInPeriod,
   parseMonthKey,
+  sortNewest,
   toCents,
   toNoonUtc,
 } from 'src/shared/calendar';
@@ -123,6 +124,7 @@ export class CategoriesService {
         ? getMonthCardItems(cards, today, monthKey).map((item) => ({
             id: item.id,
             date: item.isForecast ? toNoonUtc(item.date) : item.date,
+            createdAt: item.createdAt,
             description: item.description,
             cents: item.cents,
             categoryId: inTree(item.categoryId),
@@ -397,6 +399,7 @@ export class CategoriesService {
       .map((transaction) => ({
         id: transaction.id,
         date: transaction.date,
+        createdAt: transaction.createdAt,
         description: transaction.name,
         cents: toCents(transaction.value),
         categoryId: transaction.categoryId,
@@ -410,14 +413,12 @@ export class CategoriesService {
 
   /** Newest first, in reais. */
   private toSortedValues<
-    Item extends { id: string; date: Date; cents: number },
+    Item extends { id: string; date: Date; createdAt: Date; cents: number },
   >(items: Item[]) {
-    return items
-      .sort(
-        (a, b) =>
-          b.date.getTime() - a.date.getTime() || a.id.localeCompare(b.id),
-      )
-      .map(({ cents, ...item }) => ({ ...item, value: fromCents(cents) }));
+    return sortNewest(items).map(({ cents, ...item }) => ({
+      ...item,
+      value: fromCents(cents),
+    }));
   }
 
   private parseMonthInRange(month: string, today: Date) {

@@ -201,6 +201,28 @@ describe('MCP tools for goals, debts and borrowers', () => {
       ]);
     });
 
+    it('gives the last contribution recorded first within a day', async () => {
+      await createGoal();
+      const values = [10, 20, 30, 40, 50];
+      const refs = [];
+      for (const value of values) {
+        refs.push((await contribute({ value })).contribution.ref);
+      }
+      // An edit moves the row to another place in the table.
+      await call('save_transaction', {
+        action: 'edit',
+        record_to_edit: refs[0],
+        name: 'Primeiro aporte',
+      });
+
+      const { goal } = await call('get_goals', { goal: 'Viagem' });
+      expect(goal.history.items.map(({ value }) => value)).toEqual(
+        [...values].reverse(),
+      );
+      const { history } = await readSite(`/goals/${idOf(goal.ref)}`);
+      expect(history.map(({ value }) => value)).toEqual(values);
+    });
+
     it('starts today with nothing saved when the person did not say, and lists all that is missing', async () => {
       await expect(
         call('save_goal', { action: 'create' }),
@@ -725,6 +747,36 @@ describe('MCP tools for goals, debts and borrowers', () => {
       ]);
     });
 
+    it('gives the last payment recorded first within a day, whatever its installment', async () => {
+      await createDebt({ installments_count: 5 });
+      const inter = await createAccount('Inter');
+      const numbers = [1, 5, 2, 4, 3];
+      const refs = [];
+      for (const number of numbers) {
+        const { payment } = await call('pay_debt', {
+          debt: 'Carro',
+          account: number === 3 ? inter : nubank,
+          installments: [number],
+        });
+        refs.push(payment.ref);
+      }
+      // An edit moves the row to another place in the table.
+      await call('save_transaction', {
+        action: 'edit',
+        record_to_edit: refs[0],
+        name: 'Primeira parcela',
+      });
+
+      const { debt } = await call('get_debts', { debt: 'Carro' });
+      const { lastPaymentBankAccountId } = await readSite(
+        `/debts/${idOf(debt.ref)}`,
+      );
+      expect(lastPaymentBankAccountId).toBe(idOf(inter));
+      expect(
+        debt.payments.items.map(({ installments }) => installments[0]),
+      ).toEqual([...numbers].reverse());
+    });
+
     it('fits a debt of 480 installments, with the rest in other pages', async () => {
       await createDebt({ installments_count: 480 });
 
@@ -1224,6 +1276,19 @@ describe('MCP tools for goals, debts and borrowers', () => {
           },
         },
       });
+    });
+
+    it('gives the last movement recorded first within a day', async () => {
+      await createBorrower();
+      const values = [10, 20, 30, 40, 50];
+      for (const value of values) {
+        await move({ kind: 'LEND', borrower: 'João', value });
+      }
+
+      const { borrower } = await call('get_borrowers', { borrower: 'João' });
+      expect(borrower.movements.items.map(({ value }) => value)).toEqual(
+        [...values].reverse(),
+      );
     });
 
     it('keeps what was not sent, and says when someone gave back too much', async () => {

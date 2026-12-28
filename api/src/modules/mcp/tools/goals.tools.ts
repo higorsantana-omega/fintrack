@@ -629,12 +629,10 @@ const toMoneyReply = ({
   account: bankAccount.name,
 });
 
-/** Newest first. The id breaks ties, so that pages never repeat a row. */
+/** Newest first: the service gives the oldest first. */
 const toHistoryReply = (history: HistoryItem[]) =>
   [...history]
-    .sort(
-      (a, b) => b.date.getTime() - a.date.getTime() || a.id.localeCompare(b.id),
-    )
+    .reverse()
     .map((item) =>
       item.kind === 'SKIPPED'
         ? { kind: item.kind, month: formatMonthKey(getMonthKey(item.date)) }

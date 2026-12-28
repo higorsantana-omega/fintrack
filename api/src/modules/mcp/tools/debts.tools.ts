@@ -629,6 +629,7 @@ function toPaymentsReply({ installments }: DebtDetail) {
     .sort(
       (a, b) =>
         b.date.getTime() - a.date.getTime() ||
+        b.createdAt.getTime() - a.createdAt.getTime() ||
         a.transactionId.localeCompare(b.transactionId),
     )
     .map((payment) => ({

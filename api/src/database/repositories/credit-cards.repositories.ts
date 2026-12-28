@@ -18,6 +18,7 @@ const cardInclude = Prisma.validator<Prisma.CreditCardInclude>()({
       description: true,
       totalValue: true,
       purchaseDate: true,
+      createdAt: true,
       installmentsCount: true,
       currentInstallment: true,
       anchorInvoiceMonth: true,
@@ -28,7 +29,7 @@ const cardInclude = Prisma.validator<Prisma.CreditCardInclude>()({
         orderBy: { number: 'asc' },
       },
     },
-    orderBy: { purchaseDate: 'asc' },
+    orderBy: [{ purchaseDate: 'asc' }, { createdAt: 'asc' }],
   },
   payments: {
     select: {
@@ -41,7 +42,7 @@ const cardInclude = Prisma.validator<Prisma.CreditCardInclude>()({
       cardInvoiceMonth: true,
       bankAccount: { select: { id: true, name: true, color: true } },
     },
-    orderBy: { date: 'asc' },
+    orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
   },
   recurringCharges: {
     select: {

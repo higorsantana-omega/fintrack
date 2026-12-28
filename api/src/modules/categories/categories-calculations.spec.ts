@@ -89,6 +89,7 @@ describe('getMonthCardItems (KTD6)', () => {
     kind,
     description: 'Compra',
     purchaseDate: day('2026-09-20'),
+    createdAt: day('2026-09-20'),
     installmentsCount: count,
     category: categoryId ? { id: categoryId, key: null } : null,
     installments: installments.map(([number, month, value]) => ({
@@ -224,6 +225,7 @@ describe('getPeriodPurchaseItems', () => {
     description: 'Notebook',
     totalValue: 1200,
     purchaseDate: noon('2026-03-17'),
+    createdAt: noon('2026-03-17'),
     installmentsCount: 12,
     category: { id: 'electronics', key: 'electronics' },
     ...overrides,
@@ -240,6 +242,7 @@ describe('getPeriodPurchaseItems', () => {
       {
         id: 'notebook',
         date: noon('2026-03-17'),
+        createdAt: noon('2026-03-17'),
         description: 'Notebook',
         cents: 120000,
         categoryId: 'electronics',

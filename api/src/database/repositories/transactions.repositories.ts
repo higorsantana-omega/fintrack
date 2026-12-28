@@ -7,6 +7,7 @@ import { PeriodFilters } from 'src/modules/transactions/transactions.service';
 export class TransactionsRepository {
   constructor(private readonly prismaService: PrismaService) {}
 
+  /** In the order they were recorded. */
   async findMany(
     userId: string,
     { from, to, bankAccountId, type }: PeriodFilters,
@@ -24,17 +25,16 @@ export class TransactionsRepository {
           },
         },
       },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
   }
 
-  /** Newest first. The id breaks ties, so that pages never repeat a row. */
   async findManyByPeriod(
     userId: string,
     { from, to, bankAccountId, type }: PeriodFilters,
   ) {
     return this.prismaService.transaction.findMany({
       where: { userId, bankAccountId, type, date: { gte: from, lt: to } },
-      orderBy: [{ date: 'desc' }, { id: 'asc' }],
     });
   }
 
@@ -47,6 +47,7 @@ export class TransactionsRepository {
         name: true,
         value: true,
         date: true,
+        createdAt: true,
         type: true,
         categoryId: true,
         creditCardId: true,
@@ -62,7 +63,7 @@ export class TransactionsRepository {
   async findManyByGoalId(goalId: string) {
     return this.prismaService.transaction.findMany({
       where: { goalId },
-      orderBy: { date: 'asc' },
+      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       include: { bankAccount: { select: { id: true, name: true } } },
     });
   }

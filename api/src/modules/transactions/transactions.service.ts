@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
 import { TransactionsRepository } from 'src/database/repositories/transactions.repositories';
-import { getPeriodEnd, isInPeriod } from 'src/shared/calendar';
+import { getPeriodEnd, isInPeriod, sortNewest } from 'src/shared/calendar';
 import { ValidateBankAccountOwnershipService } from '../bank-accounts/validate-bank-account-ownership.service';
 import { ValidateCategoryOwnershipService } from '../categories/validate-category-ownership.service';
 import { TransactionType } from './entities/transaction.entity';
@@ -66,7 +66,9 @@ export class TransactionsService {
       { ...filters, to: getPeriodEnd(to) },
     );
 
-    return transactions.filter(({ date }) => isInPeriod(date, from, to));
+    return sortNewest(
+      transactions.filter(({ date }) => isInPeriod(date, from, to)),
+    );
   }
 
   findOne(id: number) {

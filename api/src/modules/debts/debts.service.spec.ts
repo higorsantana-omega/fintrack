@@ -65,6 +65,7 @@ function linkTransaction(
     name: 'Parcela 19/48: Carro',
     value: 1200,
     date: noon('2026-10-13'),
+    createdAt: noon('2026-10-13'),
     type: 'EXPENSE',
     bankAccountId: 'itau',
     bankAccount: { id: 'itau', name: 'Itaú', color: '#FF7A00' },
@@ -768,6 +769,7 @@ describe('DebtsService', () => {
         transactionId: entry.id,
         value: 50000,
         date: entry.date,
+        createdAt: entry.createdAt,
         bankAccount: { id: 'itau', name: 'Itaú', color: '#FF7A00' },
       });
 

@@ -489,6 +489,7 @@ export class DebtsService {
       transactionId: transaction.id,
       value: transaction.value,
       date: transaction.date,
+      createdAt: transaction.createdAt,
       bankAccount: transaction.bankAccount,
     };
   }

@@ -588,6 +588,78 @@ describe('MCP tools for accounts, transactions, categories and spending', () => 
       await expect(readSite(2026, 1)).resolves.toEqual([0, 0, 0]);
     });
 
+    it('gives the last one recorded first within a day, with the card purchases too', async () => {
+      await createCard();
+      const categoryId = await getCategoryId('supermarket');
+      const person = await prisma.user.findUnique({
+        where: { email: ana.email },
+      });
+      // The old rows of the site hold the hour, and the migration copied it.
+      await prisma.transaction.createMany({
+        data: ['2026-03-19T01:00:00.000Z', '2026-03-18T15:00:00.000Z'].map(
+          (date, index) => ({
+            userId: person.id,
+            name: `Antiga ${2 - index}`,
+            value: 1,
+            date,
+            createdAt: date,
+            type: 'EXPENSE' as const,
+            bankAccountId: idOf(nubank),
+            categoryId,
+          }),
+        ),
+      });
+      const names = ['Pão', 'Leite', 'Ovos', 'Café', 'Suco'];
+      for (const name of names) {
+        await spend({ name });
+        await call('save_card_purchase', {
+          action: 'create',
+          kind: 'PURCHASE',
+          card: 'Roxinho',
+          description: `${name} no cartão`,
+          total_value: 10,
+          category: 'Supermercado',
+        });
+      }
+      const newest = [...names].reverse();
+      const inAccounts = [...newest, 'Antiga 2', 'Antiga 1'];
+      const all = [
+        ...newest.flatMap((name) => [`${name} no cartão`, name]),
+        'Antiga 2',
+        'Antiga 1',
+      ];
+      const getNames = (items: { name?: string; description?: string }[]) =>
+        items.map(({ name, description }) => name ?? description);
+
+      const list = await call('list_transactions');
+      expect(getNames(list.items)).toEqual(inAccounts);
+      const spending = await call('get_spending');
+      expect(getNames(spending.items)).toEqual(all);
+      const summary = await site(
+        'get',
+        '/categories/summary/2026-04?type=EXPENSE',
+      );
+      expect(getNames(summary.items)).toEqual(
+        newest.map((name) => `${name} no cartão`),
+      );
+    });
+
+    it('keeps the Dashboard in the order of recording after an edit', async () => {
+      const names = ['Pão', 'Leite', 'Ovos', 'Café', 'Suco'];
+      for (const name of names) await spend({ name });
+      const [first] = await prisma.transaction.findMany({
+        where: { user: { email: ana.email }, name: 'Pão' },
+      });
+      await call('save_transaction', {
+        action: 'edit',
+        record_to_edit: `transaction:${first.id}`,
+        value: 9,
+      });
+
+      const list = await site('get', '/transactions?year=2026&month=2');
+      expect(list.map(({ name }) => name)).toEqual(names);
+    });
+
     it('filters by account, type and a piece of the name, in the current month by default', async () => {
       await createAccount('Inter');
       await spend({ name: 'Almoço no Ítalo', value: 30 });

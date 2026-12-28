@@ -1764,6 +1764,7 @@ const toEntryReplies = (card: Card, month: number, categories: Category[]) =>
     .sort(
       (a, b) =>
         b.purchase.purchaseDate.getTime() - a.purchase.purchaseDate.getTime() ||
+        b.purchase.createdAt.getTime() - a.purchase.createdAt.getTime() ||
         a.purchase.id.localeCompare(b.purchase.id),
     )
     .map(({ purchase, installment }) => ({

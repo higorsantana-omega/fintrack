@@ -36,6 +36,24 @@ export function isInPeriod(instant: Date, from: Date, to: Date) {
 export const getPeriodEnd = (lastDay: Date) =>
   new Date(lastDay.getTime() + 2 * 24 * 60 * 60 * 1000);
 
+/**
+ * Newest day first and, within a day, the last one recorded first. The id
+ * breaks ties, so that pages never repeat a row.
+ */
+export function sortNewest<
+  Item extends { id: string; date: Date; createdAt: Date },
+>(items: Item[]): Item[] {
+  return items
+    .map((item) => ({ item, day: toCalendarDate(item.date).getTime() }))
+    .sort(
+      (a, b) =>
+        b.day - a.day ||
+        b.item.createdAt.getTime() - a.item.createdAt.getTime() ||
+        a.item.id.localeCompare(b.item.id),
+    )
+    .map(({ item }) => item);
+}
+
 export function toNoonUtc(calendarDate: Date) {
   return new Date(
     Date.UTC(

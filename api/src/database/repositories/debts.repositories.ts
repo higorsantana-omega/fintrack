@@ -20,11 +20,12 @@ const debtInclude = Prisma.validator<Prisma.DebtInclude>()({
       name: true,
       value: true,
       date: true,
+      createdAt: true,
       type: true,
       bankAccountId: true,
       bankAccount: { select: { id: true, name: true, color: true } },
     },
-    orderBy: { date: 'asc' },
+    orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
   },
 });
 

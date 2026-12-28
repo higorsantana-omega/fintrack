@@ -13,7 +13,7 @@ const borrowerInclude = Prisma.validator<Prisma.BorrowerInclude>()({
       bankAccountId: true,
       bankAccount: { select: { id: true, name: true, color: true } },
     },
-    orderBy: [{ date: 'desc' }, { id: 'asc' }],
+    orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
   },
 });
 

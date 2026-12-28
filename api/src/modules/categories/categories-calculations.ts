@@ -73,6 +73,7 @@ type MonthPurchase = {
   kind: 'PURCHASE' | 'REFUND';
   description: string;
   purchaseDate: Date;
+  createdAt: Date;
   installmentsCount: number;
   category: { id: string; key: string | null } | null;
   installments: { number: number; invoiceMonth: Date; value: number }[];
@@ -97,6 +98,7 @@ export type MonthCardItem = CountedItem & {
   recurringChargeId: string | null;
   description: string;
   date: Date;
+  createdAt: Date;
   installmentNumber: number;
   installmentsCount: number;
   isForecast: boolean;
@@ -133,6 +135,7 @@ export function getMonthCardItems(
             cents: isRefund ? -cents : cents,
             description: purchase.description,
             date: purchase.purchaseDate,
+            createdAt: purchase.createdAt,
             installmentNumber: installment.number,
             installmentsCount: purchase.installmentsCount,
             isForecast: false,
@@ -157,6 +160,7 @@ export function getMonthCardItems(
           cents: toCents(forecast.value),
           description: rule.description,
           date: forecast.date,
+          createdAt: forecast.date,
           installmentNumber: 1,
           installmentsCount: 1,
           isForecast: true,
@@ -197,6 +201,7 @@ export function getPeriodPurchaseItems(
       .map((purchase) => ({
         id: purchase.id,
         date: purchase.purchaseDate,
+        createdAt: purchase.createdAt,
         description: purchase.description,
         cents:
           toCents(purchase.totalValue) * (purchase.kind === 'REFUND' ? -1 : 1),
