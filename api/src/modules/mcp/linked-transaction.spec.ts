@@ -226,12 +226,6 @@ describe('getChangedBalances', () => {
     ]);
   });
 
-  it('counts the value twice when an expense becomes an income', () => {
-    expect(
-      getChangedBalances(accounts, current, { ...current, type: 'INCOME' }),
-    ).toEqual([{ account: 'Nubank', before: 1000.1, after: 1400.1 }]);
-  });
-
   it('leaves out accounts that end with the same balance', () => {
     expect(
       getChangedBalances(accounts, current, { ...current, date: today }),

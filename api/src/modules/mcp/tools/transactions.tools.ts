@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { Transaction } from '@prisma/client';
 import { CreditCardsRepository } from 'src/database/repositories/credit-cards.repositories';
 import { TransactionsRepository } from 'src/database/repositories/transactions.repositories';
@@ -109,7 +109,7 @@ Se a pessoa não disse a conta, pergunte. Devolve o registro com a referência. 
             type: 'string',
             enum: ['EXPENSE', 'INCOME'],
             description:
-              'EXPENSE é dinheiro que saiu, INCOME é dinheiro que entrou. Obrigatório ao criar.',
+              'EXPENSE é dinheiro que saiu, INCOME é dinheiro que entrou. Obrigatório ao criar. Ao editar, não muda em um lançamento ligado a fatura, dívida, meta ou pessoa.',
           },
           name: nameField(
             'O que foi, em poucas palavras: Mercado. Obrigatório ao criar. Ao editar, é o nome novo.',
@@ -253,18 +253,15 @@ Se a pessoa não disse a conta, pergunte. Devolve o registro com a referência. 
 
     const type = input.type ?? current.type;
     const link = getLink(current);
+    if (link && type !== current.type) {
+      throw new BadRequestException(
+        `Nada mudou. Este lançamento está ligado a uma ${link} e não troca entre receita e despesa. Se foi lançado errado, veja com a pessoa o que era. Antes de excluir com delete_record, confira se o certo pode ser gravado: a entrada de uma dívida só é gravada ao cadastrar a dívida, a retirada de uma meta só ao arquivar a meta, e uma devolução não passa do que a pessoa deve.`,
+      );
+    }
     const names = await this.findNames(userId, current.categoryId);
     const stored = names.categories.find(({ id }) => id === current.categoryId);
-    // Another type needs another category. "Metas", "Dívidas" and "Empréstimos"
-    // exist in both, so what is linked to them goes to the other one.
-    const kept =
-      type === current.type
-        ? stored
-        : link &&
-          stored?.key &&
-          names.categories.find(
-            (record) => record.key === stored.key && record.type === type,
-          );
+    // Another type needs another category.
+    const kept = type === current.type ? stored : undefined;
     const { reply, account, category } = findRecords(input, {
       account: { kind: 'account', records: names.accounts, optional: true },
       category: {
@@ -292,7 +289,6 @@ Se a pessoa não disse a conta, pergunte. Devolve o registro com a referência. 
     const changesLink =
       link &&
       (fields.value !== current.value ||
-        fields.type !== current.type ||
         fields.bankAccountId !== current.bankAccountId ||
         // Only a contribution counts by its day.
         (current.goalId && current.type === 'EXPENSE' && !isSameDay));

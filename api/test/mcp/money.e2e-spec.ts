@@ -414,7 +414,6 @@ describe('MCP tools for accounts, transactions, categories and spending', () => 
 
       for (const [field, value] of Object.entries({
         value: 200,
-        type: 'INCOME',
         account: 'Inter',
         date: '2026-03-01',
       })) {

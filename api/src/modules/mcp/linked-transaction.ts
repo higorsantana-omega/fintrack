@@ -58,37 +58,6 @@ type Linked = {
   borrower?: BorrowerWithRelations;
 };
 
-// What a new type does to the linked record, which none of them expects.
-const TYPE_EFFECTS = {
-  card: {
-    INCOME:
-      'O pagamento vira dinheiro que entrou na conta e deixa de abater a fatura, mas continua ligado ao cartão.',
-    EXPENSE: 'Volta a ser um pagamento e abate a fatura.',
-  },
-  installments: {
-    INCOME:
-      'O dinheiro passa a entrar na conta, e as parcelas que este pagamento quita continuam quitadas sem que dinheiro nenhum tenha saído.',
-    EXPENSE: 'Volta a ser o dinheiro que saiu da conta para pagar as parcelas.',
-  },
-  entry: {
-    INCOME: 'Volta a ser o dinheiro do empréstimo que entrou na conta.',
-    EXPENSE:
-      'O dinheiro do empréstimo passa a sair da conta, como se nunca tivesse entrado, e a dívida continua a mesma.',
-  },
-  goal: {
-    INCOME:
-      'O aporte vira uma retirada: deixa de contar como dinheiro guardado e passa a entrar na conta.',
-    EXPENSE:
-      'Vira um aporte: passa a contar como dinheiro guardado na meta e a sair da conta.',
-  },
-  borrower: {
-    INCOME:
-      'O empréstimo vira uma devolução: o dinheiro passa a entrar na conta e abate o que a pessoa deve.',
-    EXPENSE:
-      'A devolução vira um empréstimo: o dinheiro passa a sair da conta e soma ao que a pessoa deve.',
-  },
-};
-
 @Injectable()
 export class LinkedTransactionService {
   constructor(
@@ -158,7 +127,6 @@ export function describeChange(
   today: Date,
 ) {
   const change: Change = ({ id }) => (id === current.id ? after ?? null : {});
-  const newType = after && after.type !== current.type && after.type;
   // The tool that records it again after a deletion, or why none does.
   const recordAgain = (tool: string, obstacle?: string | false) =>
     !after &&
@@ -173,7 +141,6 @@ export function describeChange(
     effects: [
       ...effects,
       after &&
-        !newType &&
         after.value === current.value &&
         after.date.getTime() === current.date.getTime() &&
         'O registro ligado continua como está: só muda a conta.',
@@ -189,7 +156,6 @@ export function describeChange(
     );
 
     return describe(compareCard(card, change, today), [
-      newType && TYPE_EFFECTS.card[newType],
       recordAgain(
         'pay_card_invoice',
         !hasBalanceToPay(invoice) && 'a fatura fica sem saldo a pagar',
@@ -204,7 +170,6 @@ export function describeChange(
     const isEntry = paid.length === 0;
 
     return describe(compareDebt(debt, change, today), [
-      newType && TYPE_EFFECTS[isEntry ? 'entry' : 'installments'][newType],
       after &&
         !isEntry &&
         after.value !== current.value &&
@@ -227,7 +192,6 @@ export function describeChange(
     );
 
     return describe(compareGoal(goal, change, accounts, today), [
-      newType && TYPE_EFFECTS.goal[newType],
       isContribution &&
         getReturned(goal, accounts).length > 0 &&
         getChangedBalances(accounts, current, after).length > 0 &&
@@ -247,7 +211,6 @@ export function describeChange(
   });
 
   return describe(compareBorrower(borrower, change), [
-    newType && TYPE_EFFECTS.borrower[newType],
     recordAgain(
       'add_borrower_movement',
       current.type === 'INCOME' &&

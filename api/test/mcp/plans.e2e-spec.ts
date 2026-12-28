@@ -499,16 +499,11 @@ describe('MCP tools for goals, debts and borrowers', () => {
             date: '2026-03-02',
           });
           await contribute({ value: 300, date: '2026-03-03' });
-          const correction = {
-            action: 'edit',
-            record_to_edit: contribution.ref,
-            type: 'INCOME',
-          };
-          const { confirmation_code } = await call(
-            'save_transaction',
-            correction,
-          );
-          await call('save_transaction', { ...correction, confirmation_code });
+          // No tool does this, but the API of the site takes it.
+          await prisma.transaction.update({
+            where: { id: idOf(contribution.ref) },
+            data: { type: 'INCOME' },
+          });
           expect(await getBalance('Nubank')).toBe(4900);
 
           const ask = await archive({ return_money });

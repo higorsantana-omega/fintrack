@@ -903,88 +903,53 @@ describe('MCP deletions and changes to linked transactions', () => {
       expect(await getBalance('Inter')).toBe(4800);
     });
 
-    it('says what becomes wrong when the type changes', async () => {
+    it('refuses another type, whatever the link, and says how to correct it', async () => {
       await createCard();
       await buy();
       const payment = await payInvoice();
       await createDebt({ entry_account: nubank, entry_value: 3000 });
       const installment = await payDebt();
       const { debt } = await call('get_debts', { debt: 'Carro' });
-      await createGoal();
+      const goal = await createGoal();
       const contribution = await contribute();
       await createBorrower();
       const loan = await lend();
-
-      const invoice = await expectPreview((code) =>
-        edit(payment, { type: 'INCOME', category: 'Reembolso', ...code }),
-      );
-      expect(invoice.preview).toMatchObject({
-        linked_record: {
-          changed_invoices: [
-            { before: { status: 'PAID' }, after: { amount_still_owed: 200 } },
-          ],
-        },
-        effects: [expect.stringContaining('deixa de abater a fatura')],
+      const { movement } = await call('add_borrower_movement', {
+        kind: 'RETURN',
+        borrower: 'João',
+        value: 40,
+        account: nubank,
       });
-      await invoice.confirm();
-      expect(await getInvoice('2026-03')).toMatchObject({
-        amount_still_owed: 200,
-      });
-
-      const paid = await expectPreview((code) =>
-        edit(installment, { type: 'INCOME', category: 'Reembolso', ...code }),
+      await archiveGoal(goal);
+      const { goal: archived } = await call('get_goals', { goal });
+      const withdrawal = archived.history.items.find(
+        ({ kind }) => kind === 'WITHDRAWAL',
       );
-      expect(paid.preview.effects).toEqual([
-        expect.stringContaining('continuam quitadas sem que dinheiro'),
-      ]);
-      const entry = await expectPreview((code) =>
-        edit(debt.entry.ref, { type: 'EXPENSE', category: 'Lazer', ...code }),
-      );
-      expect(entry.preview.effects).toEqual([
-        expect.stringContaining('passa a sair da conta'),
-      ]);
-      const saved = await expectPreview((code) =>
-        edit(contribution, { type: 'INCOME', ...code }),
-      );
-      expect(saved.preview).toMatchObject({
-        linked_record: {
-          before: { total_saved: 500 },
-          after: { total_saved: 0 },
-        },
-        effects: [expect.stringContaining('vira uma retirada')],
-      });
 
-      // The name of the category exists for both types: it follows the link.
-      const returned = await expectPreview((code) =>
-        edit(loan, { type: 'INCOME', ...code }),
-      );
-      expect(returned.preview).toMatchObject({
-        after: { type: 'INCOME', category: 'Empréstimos' },
-        linked_record: {
-          before: { owes: 100 },
-          after: { owes: 0, overpaid: 100 },
-        },
-        effects: [expect.stringContaining('vira uma devolução')],
-      });
-      await returned.confirm();
-      const { transactions, categories } = await readAll();
-      const row = transactions.find(({ id }) => id === idOf(loan));
-      expect(categories.find(({ id }) => id === row.categoryId)).toMatchObject({
-        type: 'INCOME',
-        key: 'loans',
-      });
-    });
+      for (const [ref, type, category, link] of [
+        [payment, 'INCOME', 'Reembolso', 'uma fatura de cartão'],
+        [installment, 'INCOME', 'Reembolso', 'uma dívida'],
+        [debt.entry.ref, 'EXPENSE', 'Lazer', 'uma dívida'],
+        [contribution, 'INCOME', 'Reembolso', 'uma meta'],
+        [withdrawal.ref, 'EXPENSE', 'Lazer', 'uma meta'],
+        [loan, 'INCOME', 'Reembolso', 'uma pessoa'],
+        [movement.ref, 'EXPENSE', 'Lazer', 'uma pessoa'],
+      ]) {
+        for (const input of [{ type }, { type, category, value: 1 }]) {
+          const { message } = await expectRefused(
+            () => edit(ref, input),
+            `ligado a ${link} e não troca entre receita e despesa`,
+          );
+          expect(message).toContain('delete_record');
+        }
+      }
 
-    it('asks for a category when the link has none for the new type', async () => {
-      await createCard();
-      await buy();
-      const ref = await payInvoice();
-
+      // The type it already has is not a change.
       await expect(
-        expectUnchanged(() => edit(ref, { type: 'INCOME' })),
+        edit(loan, { type: 'EXPENSE', name: 'Empréstimo do almoço' }),
       ).resolves.toMatchObject({
-        status: 'needs_choice',
-        choices: [{ field: 'category' }],
+        status: 'done',
+        after: { type: 'EXPENSE', name: 'Empréstimo do almoço' },
       });
     });
 
