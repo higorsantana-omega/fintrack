@@ -43,14 +43,19 @@ export class TransactionsService {
     });
   }
 
-  findAllByUserId(userId: string, filters: FindAllFilters) {
+  /** The transactions of a month, by the days of São Paulo. */
+  async findAllByUserId(userId: string, filters: FindAllFilters) {
     const { month, year, bankAccountId, type } = filters;
-    return this.transactionsRepository.findMany(userId, {
-      month,
-      year,
+    const from = new Date(Date.UTC(year, month));
+    const to = new Date(Date.UTC(year, month + 1, 0));
+    const transactions = await this.transactionsRepository.findMany(userId, {
+      from,
+      to: getPeriodEnd(to),
       bankAccountId,
       type,
     });
+
+    return transactions.filter(({ date }) => isInPeriod(date, from, to));
   }
 
   /** The transactions between two calendar days, both included, newest first. */

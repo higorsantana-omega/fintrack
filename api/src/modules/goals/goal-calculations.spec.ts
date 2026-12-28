@@ -214,6 +214,18 @@ describe('getPendingMonths', () => {
     expect(months(getResolvedMonths(goal))).toEqual(['2027-01']);
   });
 
+  it('counts a contribution of the last night of the month in that month', () => {
+    // 22h of January 31 in São Paulo, already February in UTC.
+    const goal = withTransactions(makeGoal(), (goal) => [
+      {
+        ...contribution(goal, '2027-01-31', 500),
+        date: new Date('2027-02-01T01:00:00Z'),
+      },
+    ]);
+
+    expect(months(getResolvedMonths(goal))).toEqual(['2027-01']);
+  });
+
   it('a contribution dated outside the period counts in the total but resolves no month', () => {
     const goal = withTransactions(makeGoal(), (goal) => [
       contribution(goal, '2026-12-20', 300),

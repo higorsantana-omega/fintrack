@@ -568,6 +568,25 @@ describe('MCP tools for accounts, transactions, categories and spending', () => 
       await expect(
         call('list_transactions', { from: '2026-01-01', to: '2026-01-31' }),
       ).resolves.toMatchObject({ total_expenses: 0, items: [] });
+
+      // The Dashboard, which counts January from 0, and the Categories page.
+      const readSite = async (year: number, month: number) => {
+        const list = await site(
+          'get',
+          `/transactions?year=${year}&month=${month - 1}`,
+        );
+        const summary = await site(
+          'get',
+          `/categories/summary/${year}-${String(month).padStart(
+            2,
+            '0',
+          )}?type=EXPENSE`,
+        );
+
+        return [list.length, summary.items.length, summary.net];
+      };
+      await expect(readSite(2025, 12)).resolves.toEqual([1, 1, 80]);
+      await expect(readSite(2026, 1)).resolves.toEqual([0, 0, 0]);
     });
 
     it('filters by account, type and a piece of the name, in the current month by default', async () => {

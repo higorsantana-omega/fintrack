@@ -66,11 +66,17 @@ export function getPeriodMonths(
   return months;
 }
 
+/** The contributions, each on its calendar day. */
 function getContributions(goal: GoalSnapshot) {
-  return goal.transactions.filter(
-    (transaction) =>
-      transaction.goalId === goal.id && transaction.type === 'EXPENSE',
-  );
+  return goal.transactions
+    .filter(
+      (transaction) =>
+        transaction.goalId === goal.id && transaction.type === 'EXPENSE',
+    )
+    .map((transaction) => ({
+      ...transaction,
+      date: toCalendarDate(transaction.date),
+    }));
 }
 
 function getTotalSavedInCents(goal: GoalSnapshot) {

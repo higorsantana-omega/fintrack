@@ -11,6 +11,7 @@ import { currencyStringToNumber } from '../../../../../app/utils/currencyStringT
 import { Transaction } from '../../../../../app/entities/Transaction'
 import { invalidateMoneyQueries } from '../../../../../app/utils/invalidateMoneyQueries'
 import { getCategoryOptions } from '../../../../../app/utils/categories'
+import { toCalendarNoonIso } from '../../../../../app/utils/goalForm'
 
 const schema = z.object({
   value: z.union([
@@ -68,7 +69,7 @@ export function useEditTransactionModalController(
         id: transaction!.id,
         value: currencyStringToNumber(data.value),
         type: transaction!.type,
-        date: data.date.toISOString()
+        date: toCalendarNoonIso(data.date)
       })
 
       invalidateMoneyQueries(queryClient)

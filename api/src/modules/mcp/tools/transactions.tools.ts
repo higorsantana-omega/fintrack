@@ -282,7 +282,7 @@ Se a pessoa não disse a conta, pergunte. Devolve o registro com a referência. 
       value: input.value ?? current.value,
       bankAccountId: account?.id ?? current.bankAccountId,
       categoryId: category?.id ?? kept.id,
-      // The site also stores the hour: only another day replaces it.
+      // Old rows of the site hold the hour: only another day replaces it.
       date: isSameDay
         ? current.date.toISOString()
         : parseDay('date', input.date),

@@ -9,6 +9,7 @@ import { useCategories } from '../../../app/hooks/useCategories'
 import { transactionsService } from '../../../app/services/transactionsService'
 import { currencyStringToNumber } from '../../../app/utils/currencyStringToNumber'
 import { getCategoryOptions } from '../../../app/utils/categories'
+import { toCalendarNoonIso } from '../../../app/utils/goalForm'
 
 const schema = z.object({
   value: z.union([z.string().nonempty('Informe o valor'), z.number()]),
@@ -80,7 +81,7 @@ export function useTransactionFormModalController({ type, initialValues, onSaved
         ...data,
         value,
         type,
-        date: data.date.toISOString()
+        date: toCalendarNoonIso(data.date)
       })
     } catch {
       toast.error(

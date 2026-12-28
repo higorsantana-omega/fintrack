@@ -577,6 +577,24 @@ describe('CategoriesService', () => {
       );
     });
 
+    it('counts the days of São Paulo, up to the last night of the month', async () => {
+      // In UTC, 22h of the last day is already in the next month.
+      accountTransactions.push(
+        transaction({ id: 'before', date: new Date('2026-12-01T01:00:00Z') }),
+        transaction({ id: 'first', date: new Date('2026-12-01T03:00:00Z') }),
+        transaction({ id: 'last', date: new Date('2027-01-01T01:00:00Z') }),
+        transaction({ id: 'after', date: new Date('2027-01-01T03:00:00Z') }),
+      );
+      const getIds = async (monthToRead: string) =>
+        (await service.getSummary(ANA, monthToRead, 'EXPENSE')).items.map(
+          ({ id }) => id,
+        );
+
+      await expect(getIds('2026-12')).resolves.toEqual(['last', 'first']);
+      await expect(getIds('2026-11')).resolves.toEqual(['before']);
+      await expect(getIds('2027-01')).resolves.toEqual(['after']);
+    });
+
     it('marks the installment number and total, a refund and a forecast', async () => {
       const refund = purchase({
         id: 'refund',

@@ -10,6 +10,7 @@ import { CreditCardsRepository } from 'src/database/repositories/credit-cards.re
 import { TransactionsRepository } from 'src/database/repositories/transactions.repositories';
 import {
   fromCents,
+  getDayInMonth,
   getMonthKey,
   getMonthStart,
   getPeriodEnd,
@@ -54,10 +55,6 @@ export const BUDGET_CATEGORY_MESSAGE =
 export const BUDGET_REQUIRED_MESSAGE =
   'A month can only be adjusted on a category that has a limit.';
 
-type SummaryTransaction = Awaited<
-  ReturnType<TransactionsRepository['findManyForSummary']>
->[number];
-
 const normalize = (name: string) => name.trim().toLowerCase();
 
 @Injectable()
@@ -89,16 +86,19 @@ export class CategoriesService {
       userId,
       today,
     );
-    const [categories, cards, transactions, budgets] = await Promise.all([
-      this.categoriesRepository.findMany(userId),
-      this.creditCardsRepository.findManyByUserId(userId),
-      this.transactionsRepository.findManyForSummary(
-        userId,
-        getMonthStart(monthKey),
-        getMonthStart(monthKey + 1),
-      ),
-      this.categoriesRepository.findBudgets(userId, getMonthStart(monthKey)),
-    ]);
+    const [categories, cards, accountTransactions, budgets] = await Promise.all(
+      [
+        this.categoriesRepository.findMany(userId),
+        this.creditCardsRepository.findManyByUserId(userId),
+        this.findAccountItems(
+          userId,
+          type,
+          getMonthStart(monthKey),
+          getDayInMonth(monthKey, 31),
+        ),
+        this.categoriesRepository.findBudgets(userId, getMonthStart(monthKey)),
+      ],
+    );
 
     const treeIds = new Set(
       categories
@@ -108,16 +108,14 @@ export class CategoriesService {
     const inTree = (categoryId: string | null) =>
       treeIds.has(categoryId) ? categoryId : null;
 
-    const accountItems = this.getAccountItems(transactions, type).map(
-      (item) => ({
-        ...item,
-        categoryId: inTree(item.categoryId),
-        installmentNumber: null as number | null,
-        installmentsCount: null as number | null,
-        isForecast: false,
-        isRefund: false,
-      }),
-    );
+    const accountItems = accountTransactions.map((item) => ({
+      ...item,
+      categoryId: inTree(item.categoryId),
+      installmentNumber: null as number | null,
+      installmentsCount: null as number | null,
+      isForecast: false,
+      isRefund: false,
+    }));
 
     // Card entries are expenses only.
     const cardItems =
@@ -193,20 +191,14 @@ export class CategoriesService {
       userId,
       getToday(),
     );
-    const [categories, cards, transactions] = await Promise.all([
+    const [categories, cards, accountItems] = await Promise.all([
       this.categoriesRepository.findMany(userId),
       this.creditCardsRepository.findManyByUserId(userId),
-      this.transactionsRepository.findManyForSummary(
-        userId,
-        from,
-        getPeriodEnd(to),
-      ),
+      this.findAccountItems(userId, type, from, to),
     ]);
 
     const items = [
-      ...this.getAccountItems(transactions, type)
-        .filter(({ date }) => isInPeriod(date, from, to))
-        .map((item) => ({ ...item, installmentsCount: 1 })),
+      ...accountItems.map((item) => ({ ...item, installmentsCount: 1 })),
       ...getPeriodPurchaseItems(cards, from, to),
     ];
     const totals = getCategoryMonthTotals(categories, items, type);
@@ -380,17 +372,27 @@ export class CategoriesService {
     return null;
   }
 
-  /** The account transactions that count in the tab. */
-  private getAccountItems(
-    transactions: SummaryTransaction[],
+  /** The account transactions that count in the tab, between two calendar days, both included. */
+  private async findAccountItems(
+    userId: string,
     type: TransactionType,
+    from: Date,
+    to: Date,
   ) {
+    const transactions = await this.transactionsRepository.findManyForSummary(
+      userId,
+      from,
+      getPeriodEnd(to),
+    );
+
     return transactions
-      .filter((transaction) =>
-        countsInTab(
-          { ...transaction, categoryKey: transaction.category?.key ?? null },
-          type,
-        ),
+      .filter(
+        (transaction) =>
+          isInPeriod(transaction.date, from, to) &&
+          countsInTab(
+            { ...transaction, categoryKey: transaction.category?.key ?? null },
+            type,
+          ),
       )
       .map((transaction) => ({
         id: transaction.id,
