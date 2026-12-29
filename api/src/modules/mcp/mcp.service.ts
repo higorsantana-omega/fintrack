@@ -3,12 +3,14 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { prepareTool } from './tool';
 import { AccountsTools } from './tools/accounts.tools';
 import { BorrowersTools } from './tools/borrowers.tools';
+import { CardPurchasesTools } from './tools/card-purchases.tools';
 import { CardsTools } from './tools/cards.tools';
 import { CategoriesTools } from './tools/categories.tools';
 import { DebtsTools } from './tools/debts.tools';
 import { DeleteRecordTools } from './tools/delete-record.tools';
 import { GoalsTools } from './tools/goals.tools';
 import { ProfileTools } from './tools/profile.tools';
+import { RecurringChargesTools } from './tools/recurring-charges.tools';
 import { RemindersTools } from './tools/reminders.tools';
 import { TransactionsTools } from './tools/transactions.tools';
 import { WishlistTools } from './tools/wishlist.tools';
@@ -42,6 +44,8 @@ export class McpService {
     transactionsTools: TransactionsTools,
     categoriesTools: CategoriesTools,
     cardsTools: CardsTools,
+    cardPurchasesTools: CardPurchasesTools,
+    recurringChargesTools: RecurringChargesTools,
     goalsTools: GoalsTools,
     debtsTools: DebtsTools,
     borrowersTools: BorrowersTools,
@@ -55,6 +59,8 @@ export class McpService {
       ...transactionsTools.tools,
       ...categoriesTools.tools,
       ...cardsTools.tools,
+      ...cardPurchasesTools.tools,
+      ...recurringChargesTools.tools,
       ...goalsTools.tools,
       ...debtsTools.tools,
       ...borrowersTools.tools,

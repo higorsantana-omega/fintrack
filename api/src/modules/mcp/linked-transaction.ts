@@ -35,7 +35,7 @@ import {
   getTotalSaved,
 } from '../goals/goal-calculations';
 import { toAccountRecords, toReference } from './names';
-import { toChangedInvoiceReplies } from './tools/cards.tools';
+import { toChangedInvoiceReplies } from './tools/cards-replies';
 
 /** What the linked records read of a transaction. */
 type Row = Pick<

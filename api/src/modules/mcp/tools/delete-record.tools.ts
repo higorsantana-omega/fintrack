@@ -36,15 +36,14 @@ import { toDto } from '../to-dto';
 import { Tool, ToolReply } from '../tool';
 import { AccountsTools, toAccountReply } from './accounts.tools';
 import { BorrowersTools, toBorrowerDetailReply } from './borrowers.tools';
+import { findPurchaseOwner, reachesClosedInvoice } from './card-purchase-rules';
+import { CardsTools } from './cards.tools';
 import {
-  CardsTools,
-  findPurchaseOwner,
-  reachesClosedInvoice,
   toActiveChargeReplies,
   toCardSettings,
   toChangedInvoiceReplies,
   toPurchaseReply,
-} from './cards.tools';
+} from './cards-replies';
 import { CategoriesTools, toCategoryReply } from './categories.tools';
 import { DebtsTools, toDebtDetailReply } from './debts.tools';
 import { GoalsTools, refuseArchived, toGoalReply } from './goals.tools';

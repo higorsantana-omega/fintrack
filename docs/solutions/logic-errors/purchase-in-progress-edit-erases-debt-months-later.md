@@ -31,7 +31,7 @@ tags: [credit-card, installments, invoices, mcp, fake-clock, model-based-test]
 - **Adding more examples by hand.** The first fix and its tests were written with the rule already in mind, so the tests covered only the months that rule had considered.
 
 ## Solution
-`currentInstallment` in `CardPurchase` is only meaningful together with `anchorInvoiceMonth`: it is the number that falls in that invoice. `editPurchase` in `api/src/modules/mcp/tools/cards.tools.ts` now works out which invoice the number sent refers to (`getNumberMonth`), moves it to the stored invoice, and refuses when the result would need an installment before that invoice.
+`currentInstallment` in `CardPurchase` is only meaningful together with `anchorInvoiceMonth`: it is the number that falls in that invoice. `editPurchase` in `api/src/modules/mcp/tools/card-purchases.tools.ts` now works out which invoice the number sent refers to (`getNumberMonth`), moves it to the stored invoice, and refuses when the result would need an installment before that invoice.
 
 ```ts
 const monthsLater = isAnchored

@@ -134,6 +134,11 @@ export const periodFields = {
   to: dayField('Último dia, YYYY-MM-DD, também incluído.'),
 };
 
+export const expenseCategoryField = (rule: string) =>
+  nameField(
+    `Categoria de despesa, pela referência ou só pelo nome: Roupas. ${rule} Escolha a que mais combina, de preferência uma subcategoria. Estas são as padrão, em grupo: subcategorias. ${EXPENSE_CATEGORY_NAMES}. As que a pessoa criou também valem.`,
+  );
+
 /** Read them with `takePage`. */
 export const pageFields = {
   limit: {
