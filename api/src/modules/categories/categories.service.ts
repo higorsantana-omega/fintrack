@@ -10,10 +10,14 @@ import { CreditCardsRepository } from 'src/database/repositories/credit-cards.re
 import { TransactionsRepository } from 'src/database/repositories/transactions.repositories';
 import {
   fromCents,
+  getDayInMonth,
   getMonthKey,
   getMonthStart,
+  getPeriodEnd,
   getToday,
+  isInPeriod,
   parseMonthKey,
+  sortNewest,
   toCents,
   toNoonUtc,
 } from 'src/shared/calendar';
@@ -24,6 +28,7 @@ import {
   getCategoryMonthTotals,
   getMonthBudgets,
   getMonthCardItems,
+  getPeriodPurchaseItems,
 } from './categories-calculations';
 import { SYSTEM_CATEGORY_KEYS } from './categories.constants';
 import { CreateCategoryDto } from './dto/create-category.dto';
@@ -82,16 +87,19 @@ export class CategoriesService {
       userId,
       today,
     );
-    const [categories, cards, transactions, budgets] = await Promise.all([
-      this.categoriesRepository.findMany(userId),
-      this.creditCardsRepository.findManyByUserId(userId),
-      this.transactionsRepository.findManyForSummary(
-        userId,
-        getMonthStart(monthKey),
-        getMonthStart(monthKey + 1),
-      ),
-      this.categoriesRepository.findBudgets(userId, getMonthStart(monthKey)),
-    ]);
+    const [categories, cards, accountTransactions, budgets] = await Promise.all(
+      [
+        this.categoriesRepository.findMany(userId),
+        this.creditCardsRepository.findManyByUserId(userId),
+        this.findAccountItems(
+          userId,
+          type,
+          getMonthStart(monthKey),
+          getDayInMonth(monthKey, 31),
+        ),
+        this.categoriesRepository.findBudgets(userId, getMonthStart(monthKey)),
+      ],
+    );
 
     const treeIds = new Set(
       categories
@@ -101,29 +109,14 @@ export class CategoriesService {
     const inTree = (categoryId: string | null) =>
       treeIds.has(categoryId) ? categoryId : null;
 
-    const accountItems = transactions
-      .filter((transaction) =>
-        countsInTab(
-          { ...transaction, categoryKey: transaction.category?.key ?? null },
-          type,
-        ),
-      )
-      .map((transaction) => ({
-        id: transaction.id,
-        date: transaction.date,
-        description: transaction.name,
-        cents: toCents(transaction.value),
-        categoryId: inTree(transaction.categoryId),
-        source: {
-          type: 'ACCOUNT' as const,
-          id: transaction.bankAccount.id,
-          name: transaction.bankAccount.name,
-        },
-        installmentNumber: null as number | null,
-        installmentsCount: null as number | null,
-        isForecast: false,
-        isRefund: false,
-      }));
+    const accountItems = accountTransactions.map((item) => ({
+      ...item,
+      categoryId: inTree(item.categoryId),
+      installmentNumber: null as number | null,
+      installmentsCount: null as number | null,
+      isForecast: false,
+      isRefund: false,
+    }));
 
     // Card entries are expenses only.
     const cardItems =
@@ -131,6 +124,7 @@ export class CategoriesService {
         ? getMonthCardItems(cards, today, monthKey).map((item) => ({
             id: item.id,
             date: item.isForecast ? toNoonUtc(item.date) : item.date,
+            createdAt: item.createdAt,
             description: item.description,
             cents: item.cents,
             categoryId: inTree(item.categoryId),
@@ -183,12 +177,43 @@ export class CategoriesService {
         total: fromCents(totals.noCategory.total),
         share: totals.noCategory.share,
       },
-      items: items
-        .sort(
-          (a, b) =>
-            b.date.getTime() - a.date.getTime() || a.id.localeCompare(b.id),
-        )
-        .map(({ cents, ...item }) => ({ ...item, value: fromCents(cents) })),
+      items: this.toSortedValues(items),
+    };
+  }
+
+  /**
+   * What the user bought between two calendar days, both included: account
+   * expenses on their day, and card purchases whole on the day of the purchase.
+   */
+  async getSpending(userId: string, from: Date, to: Date) {
+    const type = TransactionType.EXPENSE;
+
+    // A charge that fell due since the last read is only a purchase after this.
+    await this.cardPurchasesRepository.materializeRecurringCharges(
+      userId,
+      getToday(),
+    );
+    const [categories, cards, accountItems] = await Promise.all([
+      this.categoriesRepository.findMany(userId),
+      this.creditCardsRepository.findManyByUserId(userId),
+      this.findAccountItems(userId, type, from, to),
+    ]);
+
+    const items = [
+      ...accountItems.map((item) => ({ ...item, installmentsCount: 1 })),
+      ...getPeriodPurchaseItems(cards, from, to),
+    ];
+    const totals = getCategoryMonthTotals(categories, items, type);
+
+    return {
+      total: fromCents(totals.net),
+      categories: totals.categories.map(({ id, parentId, total }) => ({
+        id,
+        parentId,
+        total: fromCents(total),
+      })),
+      noCategory: fromCents(totals.noCategory.total),
+      items: this.toSortedValues(items),
     };
   }
 
@@ -293,7 +318,8 @@ export class CategoriesService {
     return this.categoriesRepository.update(categoryId, { name, icon, color });
   }
 
-  async remove(
+  /** What a removal would delete and where the items would go, or the refusal. Nothing is saved. */
+  async planRemoval(
     userId: string,
     categoryId: string,
     deleteCategoryDto: DeleteCategoryDto,
@@ -301,11 +327,7 @@ export class CategoriesService {
     const category = await this.getOwnCategory(userId, categoryId);
 
     if (category.parentId) {
-      await this.categoriesRepository.moveItemsAndDelete(
-        [category.id],
-        category.parentId,
-      );
-      return null;
+      return { categoryIds: [category.id], destinationId: category.parentId };
     }
 
     const { destinationCategoryId } = deleteCategoryDto;
@@ -317,7 +339,7 @@ export class CategoriesService {
       destinationCategoryId,
     );
     const all = await this.categoriesRepository.findMany(userId);
-    const doomed = [
+    const categoryIds = [
       category.id,
       ...all
         .filter(({ parentId }) => parentId === category.id)
@@ -326,13 +348,77 @@ export class CategoriesService {
     if (
       destination.type !== category.type ||
       this.isSystem(destination) ||
-      doomed.includes(destination.id)
+      categoryIds.includes(destination.id)
     ) {
       throw new BadRequestException(INVALID_DESTINATION_MESSAGE);
     }
 
-    await this.categoriesRepository.moveItemsAndDelete(doomed, destination.id);
+    return { categoryIds, destinationId: destination.id };
+  }
+
+  async remove(
+    userId: string,
+    categoryId: string,
+    deleteCategoryDto: DeleteCategoryDto,
+  ) {
+    const { categoryIds, destinationId } = await this.planRemoval(
+      userId,
+      categoryId,
+      deleteCategoryDto,
+    );
+    await this.categoriesRepository.moveItemsAndDelete(
+      categoryIds,
+      destinationId,
+    );
+
     return null;
+  }
+
+  /** The account transactions that count in the tab, between two calendar days, both included. */
+  private async findAccountItems(
+    userId: string,
+    type: TransactionType,
+    from: Date,
+    to: Date,
+  ) {
+    const transactions = await this.transactionsRepository.findManyForSummary(
+      userId,
+      from,
+      getPeriodEnd(to),
+    );
+
+    return transactions
+      .filter(
+        (transaction) =>
+          isInPeriod(transaction.date, from, to) &&
+          countsInTab(
+            { ...transaction, categoryKey: transaction.category?.key ?? null },
+            type,
+          ),
+      )
+      .map((transaction) => ({
+        id: transaction.id,
+        date: transaction.date,
+        createdAt: transaction.createdAt,
+        description: transaction.name,
+        cents: toCents(transaction.value),
+        categoryId: transaction.categoryId,
+        source: {
+          type: 'ACCOUNT' as const,
+          id: transaction.bankAccount.id,
+          name: transaction.bankAccount.name,
+        },
+      }));
+  }
+
+  /** Newest first, in reais. */
+  private toSortedValues<
+    Item extends { id: string; date: Date; createdAt: Date; cents: number },
+  >(items: Item[]) {
+    return sortNewest(items).map(({ cents, ...item }) => ({
+      ...item,
+      value: fromCents(cents),
+    }));
   }
 
   private parseMonthInRange(month: string, today: Date) {

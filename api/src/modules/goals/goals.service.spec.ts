@@ -576,6 +576,20 @@ describe('GoalsService', () => {
       ]);
       expect(detail.resolvedMonths).toEqual(['2027-02']);
     });
+
+    it('returns the projection and the suggested contribution', async () => {
+      const goal = makeGoal({ initialSaved: 1000 });
+      goals.push(goal);
+
+      const { planning } = await service.findOne(ANA, goal.id);
+
+      expect(planning).toEqual({
+        remainingMonths: 12,
+        suggestion: 750,
+        projection: 7000,
+        missing: 3000,
+      });
+    });
   });
 
   describe('update', () => {
@@ -751,6 +765,34 @@ describe('GoalsService', () => {
         service.archive(ANA, goal.id, { returnMoney: false }),
       ).rejects.toBeInstanceOf(ConflictException);
       expect(goalsRepository.archive).not.toHaveBeenCalled();
+    });
+
+    it('previews what returns to each account, by account, and writes nothing', async () => {
+      const goal = makeGoal({ initialSaved: 1000 });
+      goal.transactions = [
+        contribution(goal, '2027-01-05', 500),
+        contribution(goal, '2027-02-05', 0.1, 'inter'),
+        contribution(goal, '2027-03-05', 0.2, 'inter'),
+      ];
+      goals.push(goal);
+
+      await expect(service.previewArchive(ANA, goal.id)).resolves.toEqual([
+        { bankAccountId: 'inter', value: 0.3 },
+        { bankAccountId: 'nubank', value: 500 },
+      ]);
+      expect(goalsRepository.archive).not.toHaveBeenCalled();
+    });
+
+    it('refuses the preview of what cannot be archived', async () => {
+      const goal = makeGoal({ archivedAt: new Date('2027-04-01T12:00:00Z') });
+      goals.push(goal);
+
+      await expect(service.previewArchive(ANA, goal.id)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      await expect(service.previewArchive(BIA, goal.id)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
     });
   });
 });

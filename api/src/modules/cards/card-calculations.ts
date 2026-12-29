@@ -87,6 +87,7 @@ export type CardsSeriesPoint = Omit<CardSeriesPoint, 'balance' | 'status'>;
 
 export const SERIES_MONTHS_AROUND = 6;
 export const REMINDER_DAYS_BEFORE_DUE = 5;
+const MAX_DAYS_BETWEEN_CHARGES = 31;
 
 // Invoices are walked month by month from the oldest entry, so purchase and
 // payment dates stay within this many months of today.
@@ -97,7 +98,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const addDays = (date: Date, days: number) =>
   new Date(date.getTime() + days * DAY_MS);
 
-const daysBetween = (from: Date, to: Date) =>
+export const daysBetween = (from: Date, to: Date) =>
   Math.round((to.getTime() - from.getTime()) / DAY_MS);
 
 // Dates (KTD3) ---------------------------------------------------------------
@@ -135,12 +136,27 @@ function getVersionDates(
   };
 }
 
+// Each closing needs the one before it, so walking years of invoices without
+// this would redo the whole chain for every month. Cycles never change once loaded.
+const closingDates = new WeakMap<CardCycle[], Map<number, Date>>();
+
+function getClosingDate(cycles: CardCycle[], monthKey: number): Date {
+  if (!closingDates.has(cycles)) closingDates.set(cycles, new Map());
+
+  const known = closingDates.get(cycles);
+  if (!known.has(monthKey)) {
+    known.set(monthKey, calculateClosingDate(cycles, monthKey));
+  }
+
+  return known.get(monthKey);
+}
+
 /**
  * Step 5 of KTD3: a closing that does not land after the previous month's
  * closing moves to the day after it. Within one version closings always
  * grow, so only months from the second version on need the comparison.
  */
-function getClosingDate(cycles: CardCycle[], monthKey: number): Date {
+function calculateClosingDate(cycles: CardCycle[], monthKey: number): Date {
   const secondVersion = sortCycles(cycles)[1];
   const { closingDate } = getVersionDates(
     getCycleForMonth(cycles, monthKey),
@@ -299,6 +315,21 @@ export function getChargesToMaterialize(
   today: Date,
 ) {
   return getChargeDates(rule, rule.materializedThrough, today);
+}
+
+/** The first charge after today, or none once the rule is cancelled. */
+export function getNextChargeDate(
+  rule: RecurringChargeRule,
+  today: Date,
+): Date | undefined {
+  const after =
+    rule.materializedThrough > today ? rule.materializedThrough : today;
+
+  return getChargeDates(
+    rule,
+    after,
+    addDays(after, MAX_DAYS_BETWEEN_CHARGES),
+  )[0];
 }
 
 /** Charges not yet turned into purchases whose invoice is due up to the month. */
@@ -514,6 +545,44 @@ export function getReminderInvoices(card: CardSnapshot, today: Date) {
 }
 
 /**
+ * Invoices of any status with something to pay, forecast included, due up to
+ * the day. `balance` leaves out the credit that earlier forecasts will use.
+ */
+export function getInvoicesDueUntil(
+  card: CardSnapshot,
+  today: Date,
+  until: Date,
+) {
+  if (card.archivedAt) return [];
+
+  // `getInvoices` carries the credit as if no forecast had used it.
+  let usedCreditCents = 0;
+
+  return getInvoices(card, today, {
+    // A card with only forecasts has no month with entries to start from.
+    fromMonth: Math.min(
+      getMonthKey(today),
+      ...getTotalsByMonth(card, () => false).keys(),
+    ),
+    toMonth: getMonthKey(until),
+  })
+    .map((invoice) => {
+      const balanceCents = toCents(invoice.balance) + usedCreditCents;
+      const creditLeftCents = Math.max(
+        0,
+        -(balanceCents + toCents(invoice.forecast)),
+      );
+      usedCreditCents = toCents(invoice.creditOut) - creditLeftCents;
+
+      return { ...invoice, balance: fromCents(balanceCents) };
+    })
+    .filter(
+      ({ dueDate, balance, forecast }) =>
+        dueDate <= until && toCents(balance) + toCents(forecast) > 0,
+    );
+}
+
+/**
  * The invoice selected when the card page opens (R44): the oldest one with a
  * balance among Open, Closed and Overdue, else the open invoice.
  */
@@ -686,4 +755,30 @@ export function getReopenedInvoices(
         hasBalanceToPay(invoice) && before[index].balance <= 0,
     )
     .map(({ month, balance, dueDate }) => ({ month, balance, dueDate }));
+}
+
+/** Invoices whose balance differs between two versions of the same card, by month. */
+export function getChangedInvoices(
+  before: CardSnapshot,
+  after: CardSnapshot,
+  today: Date,
+) {
+  const months = [before, after].flatMap(({ purchases, payments }) => [
+    ...purchases.flatMap(({ installments }) =>
+      installments.map(({ invoiceMonth }) => getMonthKey(invoiceMonth)),
+    ),
+    ...payments
+      .filter(({ cardInvoiceMonth }) => cardInvoiceMonth)
+      .map(({ cardInvoiceMonth }) => getMonthKey(cardInvoiceMonth)),
+  ]);
+  const openMonth = getInvoiceMonth(before.cycles, today);
+  const range = {
+    fromMonth: Math.min(openMonth, ...months),
+    toMonth: Math.max(openMonth, ...months),
+  };
+  const next = getInvoices(after, today, range);
+
+  return getInvoices(before, today, range)
+    .map((invoice, index) => ({ before: invoice, after: next[index] }))
+    .filter((pair) => pair.before.balance !== pair.after.balance);
 }

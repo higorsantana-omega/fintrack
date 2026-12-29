@@ -389,6 +389,8 @@ async function main() {
       type,
     })),
   });
+  // Recorded on their days, and not all in the instant of this script.
+  await prisma.$executeRaw`UPDATE "transactions" SET "createdAt" = "date" WHERE "userId" = ${userId}::uuid`;
 
   // Wishlist ---------------------------------------------------------------------
   const general = await prisma.wishlist.findFirstOrThrow({

@@ -65,6 +65,7 @@ function linkTransaction(
     name: 'Parcela 19/48: Carro',
     value: 1200,
     date: noon('2026-10-13'),
+    createdAt: noon('2026-10-13'),
     type: 'EXPENSE',
     bankAccountId: 'itau',
     bankAccount: { id: 'itau', name: 'Itaú', color: '#FF7A00' },
@@ -527,6 +528,65 @@ describe('DebtsService', () => {
     });
   });
 
+  describe('previewUpdate', () => {
+    const body = { name: 'Carro', dueDay: 10 };
+
+    it('shows the installments that would stay, and writes nothing', async () => {
+      const debt = makeDebt();
+      debts.push(debt);
+
+      const preview = await service.previewUpdate(ANA, debt.id, {
+        ...body,
+        dueDay: 15,
+        installmentsCount: 46,
+        nextInstallment: 20,
+        nextInstallmentMonth: '2026-11',
+      });
+
+      expect(preview).toHaveLength(46);
+      expect(preview[18].state).toBe('PAID_BEFORE_APP');
+      expect(preview[19]).toMatchObject({
+        number: 20,
+        dueDate: noon('2026-11-15'),
+        expectedValue: 1200,
+        state: 'OPEN',
+      });
+      expect(debt.installments).toHaveLength(48);
+      expect(debtsRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('keeps the installments when only the name changes', async () => {
+      const debt = makeDebt();
+      payInstallment(debt, 19);
+      debts.push(debt);
+
+      const preview = await service.previewUpdate(ANA, debt.id, {
+        ...body,
+        name: 'Carro novo',
+      });
+
+      expect(preview).toHaveLength(48);
+      expect(preview[18].state).toBe('PAID');
+    });
+
+    it('refuses what the update refuses', async () => {
+      const paid = makeDebt();
+      payInstallment(paid, 19);
+      const open = makeDebt();
+      debts.push(paid, open);
+
+      await expect(
+        service.previewUpdate(ANA, paid.id, { ...body, installmentsCount: 40 }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        service.previewUpdate(ANA, open.id, { ...body, installmentsCount: 18 }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        service.previewUpdate(BIA, open.id, body),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
   describe('updateExpectedValue', () => {
     it('changes the value from an open installment to the last and keeps the paid ones', async () => {
       const debt = makeDebt();
@@ -691,6 +751,32 @@ describe('DebtsService', () => {
         overdueAndCurrentMonth: [],
       });
       expect(detail.reminderNumbers).toEqual([]);
+    });
+
+    it('returns the loan entry apart from a payment, even one the site turned into an income', async () => {
+      const debt = makeDebt();
+      payInstallment(debt, 19, { type: 'INCOME' });
+      debts.push(debt);
+      expect((await service.findOne(ANA, debt.id)).entry).toBeNull();
+
+      const entry = linkTransaction(debt, {
+        name: 'Empréstimo: Carro',
+        type: 'INCOME',
+        value: 50000,
+      });
+
+      expect((await service.findOne(ANA, debt.id)).entry).toEqual({
+        transactionId: entry.id,
+        value: 50000,
+        date: entry.date,
+        createdAt: entry.createdAt,
+        bankAccount: { id: 'itau', name: 'Itaú', color: '#FF7A00' },
+      });
+
+      entry.type = 'EXPENSE';
+      expect((await service.findOne(ANA, debt.id)).entry).toMatchObject({
+        transactionId: entry.id,
+      });
     });
   });
 

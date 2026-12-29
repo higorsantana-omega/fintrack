@@ -123,6 +123,20 @@ describe('Configuração', () => {
     cy.contains('footer button', 'Continuar').should('be.visible')
   })
 
+  it('does not say there is no account while the list reloads after the first one', () => {
+    signUp()
+    cy.contains('Nenhuma conta cadastrada.')
+    cy.intercept('GET', '**/bank-accounts', request => {
+      request.on('response', response => { response.setDelay(2000) })
+    })
+
+    addAccount('Itaú', '2500')
+
+    // Read once: a retried assertion would pass after the reload.
+    cy.get('body').then(body => expect(body.text()).not.to.contain('Nenhuma conta cadastrada.'))
+    stepItem('Itaú')
+  })
+
   it('comes back to the step it was on, with its limits, after a reload (AE5)', () => {
     signUp()
     goToStep('Categorias e limites', 'Limites por categoria')

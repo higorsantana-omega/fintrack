@@ -46,6 +46,21 @@ export class CategoriesRepository {
     });
   }
 
+  /** How many items `moveItemsAndDelete` would move, by kind. */
+  async countItems(categoryIds: string[]) {
+    const where = { categoryId: { in: categoryIds } };
+
+    const [transactions, cardPurchases, recurringCharges, wishlistItems] =
+      await Promise.all([
+        this.prismaService.transaction.count({ where }),
+        this.prismaService.cardPurchase.count({ where }),
+        this.prismaService.recurringCharge.count({ where }),
+        this.prismaService.wishlistItem.count({ where }),
+      ]);
+
+    return { transactions, cardPurchases, recurringCharges, wishlistItems };
+  }
+
   /**
    * Moves every item of the categories to `destinationId` and deletes them,
    * all or nothing. Archived cards' items are reached too, since nothing here
@@ -71,6 +86,14 @@ export class CategoriesRepository {
     return this.prismaService.categoryBudget.findMany({
       where: { category: { userId } },
       include: { months: { where: { month } } },
+    });
+  }
+
+  /** The limits of the categories, each with all its month overrides. */
+  async findBudgetsWithMonths(categoryIds: string[]) {
+    return this.prismaService.categoryBudget.findMany({
+      where: { categoryId: { in: categoryIds } },
+      include: { months: { orderBy: { month: 'asc' } } },
     });
   }
 

@@ -9,5 +9,6 @@ import { ValidateCardOwnershipService } from './validate-card-ownership.service'
   imports: [BankAccountsModule],
   controllers: [CardsController],
   providers: [CardsService, CardEntriesService, ValidateCardOwnershipService],
+  exports: [CardsService, CardEntriesService],
 })
 export class CardsModule {}

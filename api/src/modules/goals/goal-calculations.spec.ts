@@ -2,6 +2,7 @@ import {
   GoalSnapshot,
   GoalTransaction,
   getEvolutionSeries,
+  getGoalPlanning,
   getGoalStatus,
   getGoalsSummary,
   getPendingMonths,
@@ -213,6 +214,18 @@ describe('getPendingMonths', () => {
     expect(months(getResolvedMonths(goal))).toEqual(['2027-01']);
   });
 
+  it('counts a contribution of the last night of the month in that month', () => {
+    // 22h of January 31 in São Paulo, already February in UTC.
+    const goal = withTransactions(makeGoal(), (goal) => [
+      {
+        ...contribution(goal, '2027-01-31', 500),
+        date: new Date('2027-02-01T01:00:00Z'),
+      },
+    ]);
+
+    expect(months(getResolvedMonths(goal))).toEqual(['2027-01']);
+  });
+
   it('a contribution dated outside the period counts in the total but resolves no month', () => {
     const goal = withTransactions(makeGoal(), (goal) => [
       contribution(goal, '2026-12-20', 300),
@@ -251,6 +264,89 @@ describe('getPendingMonths', () => {
     expect(getPendingMonths(scheduled, day('2027-05-10'))).toEqual([]);
     expect(getPendingMonths(archived, day('2027-05-10'))).toEqual([]);
     expect(getPendingMonths(ended, day('2027-05-10'))).toEqual([]);
+  });
+
+  describe('up to a day', () => {
+    const today = day('2027-03-12');
+    const until = (goal: GoalSnapshot, last: string) =>
+      months(getPendingMonths(goal, today, day(last)));
+
+    it('adds the months that fall due up to the day, that day included', () => {
+      const goal = withTransactions(
+        makeGoal({ contributionDay: 10 }),
+        (goal) => [
+          contribution(goal, '2027-01-10', 500),
+          contribution(goal, '2027-04-02', 500),
+        ],
+      );
+
+      expect(until(goal, '2027-05-09')).toEqual(['2027-02', '2027-03']);
+      expect(until(goal, '2027-05-10')).toEqual([
+        '2027-02',
+        '2027-03',
+        '2027-05',
+      ]);
+    });
+
+    it('keeps the months of a goal that ends before the day', () => {
+      const goal = makeGoal({
+        contributionDay: 10,
+        endDate: day('2027-04-30'),
+      });
+
+      expect(until(goal, '2027-12-31')).toEqual([
+        '2027-01',
+        '2027-02',
+        '2027-03',
+        '2027-04',
+      ]);
+    });
+
+    it('has a goal that starts before the day, and none that is over today', () => {
+      const scheduled = makeGoal({
+        contributionDay: 10,
+        startDate: day('2027-04-01'),
+      });
+      const archived = makeGoal({ archivedAt: new Date('2027-03-01T12:00Z') });
+      const ended = makeGoal({ endDate: day('2027-03-11') });
+
+      expect(until(scheduled, '2027-05-31')).toEqual(['2027-04', '2027-05']);
+      expect(until(archived, '2027-05-31')).toEqual([]);
+      expect(until(ended, '2027-05-31')).toEqual([]);
+    });
+
+    it('stops when the contributions listed reach the target, and keeps every overdue one', () => {
+      const makeAlmostThere = (contributions: [string, number][]) =>
+        withTransactions(
+          makeGoal({
+            contributionDay: 10,
+            targetAmount: 1000,
+            monthlyContribution: 300,
+          }),
+          (goal) =>
+            contributions.map(([date, value]) =>
+              contribution(goal, date, value),
+            ),
+        );
+      const upToDate = makeAlmostThere([
+        ['2027-01-10', 100],
+        ['2027-02-10', 200],
+        ['2027-03-10', 100],
+      ]);
+      const oneOverdue = makeAlmostThere([
+        ['2027-01-10', 350],
+        ['2027-02-10', 350],
+      ]);
+      const allOverdue = makeAlmostThere([['2026-12-10', 700]]);
+
+      expect(until(upToDate, '2027-12-31')).toEqual(['2027-04', '2027-05']);
+      expect(until(oneOverdue, '2027-12-31')).toEqual(['2027-03']);
+      expect(until(allOverdue, '2027-12-31')).toEqual([
+        '2027-01',
+        '2027-02',
+        '2027-03',
+      ]);
+    });
   });
 });
 
@@ -485,5 +581,69 @@ describe('getGoalsSummary', () => {
     expect(
       getGoalsSummary([inProgress, scheduled, archived], day('2027-03-01')),
     ).toEqual({ monthlyContribution: 300, totalSaved: 300 });
+  });
+});
+
+// The examples of web/src/app/utils/goalPlanning.ts and of its Cypress suite.
+describe('getGoalPlanning', () => {
+  it('suggests 750 and projects 7,000 for a goal of 10,000 from January to December', () => {
+    const goal = makeGoal({ initialSaved: 1000 });
+
+    expect(getGoalPlanning(goal)).toEqual({
+      remainingMonths: 12,
+      suggestion: 750,
+      projection: 7000,
+      missing: 3000,
+    });
+  });
+
+  it('counts the February of a day-31 goal, due on the 28th', () => {
+    const goal = makeGoal({
+      targetAmount: 1000,
+      contributionDay: 31,
+      startDate: day('2027-02-15'),
+      endDate: day('2027-04-30'),
+      createdAt: new Date('2027-02-15T15:00:00.000Z'),
+    });
+
+    // A third of 1,000 goes up to the next cent, or the goal would fall short.
+    expect(getGoalPlanning(goal)).toEqual({
+      remainingMonths: 3,
+      suggestion: 333.34,
+      projection: 1500,
+      missing: 0,
+    });
+  });
+
+  it('leaves out the months already resolved and the ones before the goal existed', () => {
+    const goal = withTransactions(
+      makeGoal({
+        createdAt: new Date('2027-03-02T15:00:00.000Z'),
+        skippedMonths: [{ month: day('2027-04-01') }],
+      }),
+      (goal) => [contribution(goal, '2027-03-05', 2000)],
+    );
+
+    expect(getGoalPlanning(goal)).toEqual({
+      remainingMonths: 8,
+      suggestion: 1000,
+      projection: 6000,
+      missing: 4000,
+    });
+  });
+
+  it('suggests nothing more when the target was reached, and has no suggestion without months left', () => {
+    expect(getGoalPlanning(makeGoal({ initialSaved: 10000 }))).toMatchObject({
+      suggestion: 0,
+      missing: 0,
+    });
+    expect(
+      getGoalPlanning(makeGoal({ createdAt: new Date('2028-01-10T15:00Z') })),
+    ).toEqual({
+      remainingMonths: 0,
+      suggestion: null,
+      projection: 0,
+      missing: 10000,
+    });
   });
 });

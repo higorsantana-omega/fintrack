@@ -47,6 +47,8 @@ describe('TransactionsService', () => {
               transaction.userId === userId && transaction.id === transactionId,
           ) ?? null,
       ),
+      findMany: jest.fn(async () => []),
+      findManyByPeriod: jest.fn(async () => []),
       create: jest.fn(async (data) => data),
       update: jest.fn(async (_, data) => data),
       delete: jest.fn(async () => undefined),
@@ -178,5 +180,88 @@ describe('TransactionsService', () => {
       expect(validated).not.toHaveProperty('creditCardId');
       expect(validated).not.toHaveProperty('cardInvoiceMonth');
     }
+  });
+
+  describe('the days of São Paulo, both ends included', () => {
+    // In UTC, 22h of the last day is already in the next month.
+    const rows = [
+      { id: 'before', date: new Date('2026-12-01T02:59:00.000Z') },
+      { id: 'first', date: new Date('2026-12-01T03:00:00.000Z') },
+      { id: 'last', date: new Date('2027-01-01T01:00:00.000Z') },
+      { id: 'after', date: new Date('2027-01-01T03:00:00.000Z') },
+    ].map((row) => ({ ...row, createdAt: row.date }));
+    const findRows = async (_userId: string, { from, to }: any) =>
+      rows.filter(({ date }) => date >= from && date < to);
+    const filters = {
+      bankAccountId: 'nubank',
+      type: TransactionType.EXPENSE,
+    };
+
+    it('finds by period', async () => {
+      transactionsRepository.findManyByPeriod.mockImplementation(findRows);
+
+      const found = await service.findAllByPeriod(ANA, {
+        from: new Date('2026-12-01T00:00:00.000Z'),
+        to: new Date('2026-12-31T00:00:00.000Z'),
+        ...filters,
+      });
+
+      expect(found.map(({ id }) => id)).toEqual(['last', 'first']);
+      expect(transactionsRepository.findManyByPeriod).toHaveBeenCalledWith(
+        ANA,
+        expect.objectContaining(filters),
+      );
+    });
+
+    it('gives the newest day first and, within a day, the last one recorded', async () => {
+      const recorded = (id: string, date: string, createdAt: string) => ({
+        id,
+        date: new Date(date),
+        createdAt: new Date(createdAt),
+      });
+      // The two old ones hold the hour, which the migration copied.
+      transactionsRepository.findManyByPeriod.mockResolvedValue([
+        recorded('b-tie', '2026-12-10T12:00:00.000Z', '2026-12-11T09:00:00Z'),
+        recorded('old-22h', '2026-12-11T01:00:00.000Z', '2026-12-11T01:00:00Z'),
+        recorded('later', '2026-12-10T12:00:00.000Z', '2026-12-12T09:00:00Z'),
+        recorded('old-9h', '2026-12-10T12:00:00.000Z', '2026-12-10T12:00:00Z'),
+        recorded('a-tie', '2026-12-10T12:00:00.000Z', '2026-12-11T09:00:00Z'),
+        recorded(
+          'day-after',
+          '2026-12-11T12:00:00.000Z',
+          '2026-12-10T09:00:00Z',
+        ),
+      ]);
+
+      const found = await service.findAllByPeriod(ANA, {
+        from: new Date('2026-12-01T00:00:00.000Z'),
+        to: new Date('2026-12-31T00:00:00.000Z'),
+      });
+
+      expect(found.map(({ id }) => id)).toEqual([
+        'day-after',
+        'later',
+        'a-tie',
+        'b-tie',
+        'old-22h',
+        'old-9h',
+      ]);
+    });
+
+    it('finds by month, the one of the site, where January is 0', async () => {
+      transactionsRepository.findMany.mockImplementation(findRows);
+      const findIds = async (month: number, year: number) =>
+        (await service.findAllByUserId(ANA, { month, year, ...filters })).map(
+          ({ id }) => id,
+        );
+
+      await expect(findIds(11, 2026)).resolves.toEqual(['first', 'last']);
+      await expect(findIds(10, 2026)).resolves.toEqual(['before']);
+      await expect(findIds(0, 2027)).resolves.toEqual(['after']);
+      expect(transactionsRepository.findMany).toHaveBeenCalledWith(
+        ANA,
+        expect.objectContaining(filters),
+      );
+    });
   });
 });

@@ -1,14 +1,18 @@
-import { addDays } from 'src/modules/cards/card-calculations';
+import { addDays, daysBetween } from 'src/modules/cards/card-calculations';
 import {
   fromCents,
   getDayInMonth,
   getMonthKey,
   getMonthStart,
   parseMonthKey,
+  toCalendarDate,
   toCents,
 } from 'src/shared/calendar';
+import { plain } from 'src/shared/text';
 
 export const STILL_WANTED_INTERVAL_DAYS = 30;
+export const SIMILAR_EXPENSE_DAYS = 30;
+const MAX_SIMILAR_EXPENSES = 5;
 
 export type PlannedDate = {
   /** First day of the planned month. */
@@ -140,4 +144,46 @@ export function getItemLowestPrice(
   }
 
   return lowest;
+}
+
+// Purchase -------------------------------------------------------------------
+
+/**
+ * Expenses that may already be the purchase of an item: the same value, or one
+ * name inside the other. Those alike in both come first, then the nearest day.
+ */
+export function findSimilarExpenses<
+  Expense extends { ref: string; name: string; value: number; date: Date },
+>(
+  expenses: Expense[],
+  purchase: { name: string; value: number; day: Date },
+): Expense[] {
+  const name = plain(purchase.name);
+
+  return expenses
+    .map((expense) => {
+      const other = plain(expense.name);
+      const hasName = other.includes(name) || name.includes(other);
+      const hasValue = toCents(expense.value) === toCents(purchase.value);
+
+      return {
+        expense,
+        likeness: Number(hasName) + Number(hasValue),
+        distance: Math.abs(
+          daysBetween(purchase.day, toCalendarDate(expense.date)),
+        ),
+      };
+    })
+    .filter(
+      ({ likeness, distance }) =>
+        likeness > 0 && distance <= SIMILAR_EXPENSE_DAYS,
+    )
+    .sort(
+      (a, b) =>
+        b.likeness - a.likeness ||
+        a.distance - b.distance ||
+        a.expense.ref.localeCompare(b.expense.ref),
+    )
+    .slice(0, MAX_SIMILAR_EXPENSES)
+    .map(({ expense }) => expense);
 }

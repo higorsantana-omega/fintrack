@@ -115,7 +115,11 @@ export class CardEntriesService {
     );
   }
 
-  async updatePurchase(
+  /**
+   * What an edit would write, refusals included and nothing saved. No
+   * `installments` means that the invoices stay as they are.
+   */
+  async planPurchaseUpdate(
     userId: string,
     cardId: string,
     purchaseId: string,
@@ -155,16 +159,43 @@ export class CardEntriesService {
       data.installmentsCount !== purchase.installmentsCount ||
       data.currentInstallment !== purchase.currentInstallment;
 
-    return this.cardPurchasesRepository.update(
-      purchaseId,
+    return {
+      card,
+      purchase,
       data,
-      rowsChanged ? installments : null,
+      installments: rowsChanged ? installments : null,
+    };
+  }
+
+  async updatePurchase(
+    userId: string,
+    cardId: string,
+    purchaseId: string,
+    updateCardPurchaseDto: UpdateCardPurchaseDto,
+  ) {
+    const { data, installments } = await this.planPurchaseUpdate(
+      userId,
+      cardId,
+      purchaseId,
+      updateCardPurchaseDto,
     );
+
+    return this.cardPurchasesRepository.update(purchaseId, data, installments);
+  }
+
+  /** The purchase a removal would delete, with its card, or the refusal. Nothing is saved. */
+  async planPurchaseRemoval(
+    userId: string,
+    cardId: string,
+    purchaseId: string,
+  ) {
+    const card = await this.getWritableCard(userId, cardId);
+
+    return { card, purchase: this.findPurchase(card, purchaseId) };
   }
 
   async removePurchase(userId: string, cardId: string, purchaseId: string) {
-    const card = await this.getWritableCard(userId, cardId);
-    this.findPurchase(card, purchaseId);
+    await this.planPurchaseRemoval(userId, cardId, purchaseId);
 
     await this.cardPurchasesRepository.delete(purchaseId);
 
@@ -259,7 +290,12 @@ export class CardEntriesService {
     throw new ConflictException('The recurring charge changed; try again.');
   }
 
-  async setOpeningAdjustment(
+  /**
+   * What an opening adjustment would write, refusals included and nothing
+   * saved of it. No `entry` means that the registered purchases already add up
+   * to what is left, and `current` is the adjustment the invoice has today.
+   */
+  async planOpeningAdjustment(
     userId: string,
     cardId: string,
     month: string,
@@ -307,28 +343,55 @@ export class CardEntriesService {
       : toCents(current.totalValue) * (current.kind === 'REFUND' ? -1 : 1);
     const diffCents =
       toCents(remaining) - (toCents(invoice.balance) - currentCents);
-    const kind = diffCents > 0 ? 'PURCHASE' : 'REFUND';
+    const kind =
+      diffCents > 0 ? CardPurchaseKind.PURCHASE : CardPurchaseKind.REFUND;
     const keepsCurrent = diffCents !== 0 && current?.kind === kind;
-
-    if (current && !keepsCurrent) {
-      await this.cardPurchasesRepository.delete(current.id);
-    }
-    if (diffCents === 0) return null;
+    const plan = { card, invoice, current, keepsCurrent };
+    if (diffCents === 0) return { ...plan, entry: null };
 
     const date = keepsCurrent
       ? current.purchaseDate
       : toNoonUtc(monthKey === openMonth ? today : invoice.periodStart);
-    const { data, installments } = this.toPurchase(
-      card,
-      {
-        description: OPENING_ADJUSTMENT_NAME,
-        categoryId: category.id,
-        value: fromCents(Math.abs(diffCents)),
-        date: date.toISOString(),
-      },
-      null,
-    );
 
+    return {
+      ...plan,
+      entry: {
+        kind,
+        ...this.toPurchase(
+          card,
+          {
+            description: OPENING_ADJUSTMENT_NAME,
+            categoryId: category.id,
+            value: fromCents(Math.abs(diffCents)),
+            date: date.toISOString(),
+          },
+          null,
+        ),
+      },
+    };
+  }
+
+  async setOpeningAdjustment(
+    userId: string,
+    cardId: string,
+    month: string,
+    setOpeningAdjustmentDto: SetOpeningAdjustmentDto,
+  ) {
+    // shortcut: a save on the site at the same moment as another one adds a second adjustment, and a new save corrects it. Only the MCP writes wait for each other. Lock the card row if that starts to happen.
+    const { card, current, keepsCurrent, entry } =
+      await this.planOpeningAdjustment(
+        userId,
+        cardId,
+        month,
+        setOpeningAdjustmentDto,
+      );
+
+    if (current && !keepsCurrent) {
+      await this.cardPurchasesRepository.delete(current.id);
+    }
+    if (!entry) return null;
+
+    const { kind, data, installments } = entry;
     if (keepsCurrent) {
       await this.cardPurchasesRepository.update(current.id, data, installments);
     } else {

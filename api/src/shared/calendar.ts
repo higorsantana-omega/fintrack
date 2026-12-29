@@ -25,6 +25,35 @@ export function getToday(now = new Date()) {
   return toCalendarDate(now);
 }
 
+/** Whether an instant falls between two calendar days, both included. */
+export function isInPeriod(instant: Date, from: Date, to: Date) {
+  const day = toCalendarDate(instant);
+
+  return day >= from && day <= to;
+}
+
+/** The end of a query that takes in the whole last day: in UTC, a day in São Paulo ends up to 3 hours into the next one. */
+export const getPeriodEnd = (lastDay: Date) =>
+  new Date(lastDay.getTime() + 2 * 24 * 60 * 60 * 1000);
+
+/**
+ * Newest day first and, within a day, the last one recorded first. The id
+ * breaks ties, so that pages never repeat a row.
+ */
+export function sortNewest<
+  Item extends { id: string; date: Date; createdAt: Date },
+>(items: Item[]): Item[] {
+  return items
+    .map((item) => ({ item, day: toCalendarDate(item.date).getTime() }))
+    .sort(
+      (a, b) =>
+        b.day - a.day ||
+        b.item.createdAt.getTime() - a.item.createdAt.getTime() ||
+        a.item.id.localeCompare(b.item.id),
+    )
+    .map(({ item }) => item);
+}
+
 export function toNoonUtc(calendarDate: Date) {
   return new Date(
     Date.UTC(

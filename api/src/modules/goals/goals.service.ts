@@ -28,12 +28,14 @@ import {
 import { GOAL_CATEGORY_KEY } from '../categories/categories.constants';
 import {
   getEvolutionSeries,
+  getGoalPlanning,
   getGoalStatus,
   getGoalsSummary,
   getPendingMonths,
   getResolvedMonths,
   getSavedByMonthSeries,
   getTotalSaved,
+  getWithdrawalsByAccount,
 } from './goal-calculations';
 import {
   formatMonthKey,
@@ -83,13 +85,17 @@ export class GoalsService {
     };
   }
 
-  async findReminders(userId: string) {
+  /** Months without a contribution due up to today, or up to `until`. */
+  async findReminders(userId: string, until?: Date) {
     const today = getToday();
     const goals = await this.goalsRepository.findManyByUserId(userId);
 
     return goals
       .flatMap((goal) =>
-        getPendingMonths(goal, today).map((monthKey) => ({ goal, monthKey })),
+        getPendingMonths(goal, today, until).map((monthKey) => ({
+          goal,
+          monthKey,
+        })),
       )
       .sort(
         (a, b) =>
@@ -139,6 +145,7 @@ export class GoalsService {
     return {
       ...this.toGoalView(goal, today),
       evolution: getEvolutionSeries(goal, today),
+      planning: getGoalPlanning(goal),
       resolvedMonths: getResolvedMonths(goal).map(formatMonthKey),
       history,
     };
@@ -156,7 +163,8 @@ export class GoalsService {
     return this.goalsRepository.update(goalId, data);
   }
 
-  async remove(userId: string, goalId: string) {
+  /** The goal a removal would delete, or the refusal. Nothing is saved. */
+  async planRemoval(userId: string, goalId: string) {
     const goal = await this.validateGoalOwnershipService.validate(
       userId,
       goalId,
@@ -166,6 +174,12 @@ export class GoalsService {
     if (goal.transactions.length > 0) {
       throw new ConflictException(HAS_CONTRIBUTIONS_MESSAGE);
     }
+
+    return goal;
+  }
+
+  async remove(userId: string, goalId: string) {
+    await this.planRemoval(userId, goalId);
 
     try {
       await this.goalsRepository.delete(goalId);
@@ -249,16 +263,28 @@ export class GoalsService {
     }
   }
 
-  async archive(
-    userId: string,
-    goalId: string,
-    archiveGoalDto: ArchiveGoalDto,
-  ) {
+  /**
+   * What archiving with `returnMoney` would put back in each account, with the
+   * refusals of `archive`. Writes nothing.
+   */
+  async previewArchive(userId: string, goalId: string) {
     const goal = await this.validateGoalOwnershipService.validate(
       userId,
       goalId,
     );
     this.assertNotArchived(goal);
+
+    return getWithdrawalsByAccount(goal).sort((a, b) =>
+      a.bankAccountId.localeCompare(b.bankAccountId),
+    );
+  }
+
+  async archive(
+    userId: string,
+    goalId: string,
+    archiveGoalDto: ArchiveGoalDto,
+  ) {
+    await this.previewArchive(userId, goalId);
 
     const withdrawal = archiveGoalDto.returnMoney
       ? {

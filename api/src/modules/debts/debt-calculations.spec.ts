@@ -259,6 +259,16 @@ describe('getDebtState', () => {
     expect(inSixDays.reminderNumbers).toEqual([]);
   });
 
+  it('reminds up to the day given, overdue installments included', () => {
+    const debt = makeDebt({ dueDay: 12, next: 13, nextMonth: '2026-10' });
+    const remindersUntil = (until: string) =>
+      getDebtState(debt, today, day(until)).reminderNumbers;
+
+    expect(remindersUntil('2026-10-13')).toEqual([13]);
+    expect(remindersUntil('2026-12-11')).toEqual([13, 14]);
+    expect(remindersUntil('2026-12-12')).toEqual([13, 14, 15]);
+  });
+
   it('reports the state of each installment', () => {
     const state = getDebtState(makeDebt({ paid: [19] }), day('2026-12-15'));
     const stateOf = (number: number) => state.installments[number - 1].state;

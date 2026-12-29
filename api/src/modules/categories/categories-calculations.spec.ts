@@ -6,6 +6,7 @@ import {
   getCategoryMonthTotals,
   getMonthBudgets,
   getMonthCardItems,
+  getPeriodPurchaseItems,
 } from './categories-calculations';
 
 const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
@@ -88,6 +89,7 @@ describe('getMonthCardItems (KTD6)', () => {
     kind,
     description: 'Compra',
     purchaseDate: day('2026-09-20'),
+    createdAt: day('2026-09-20'),
     installmentsCount: count,
     category: categoryId ? { id: categoryId, key: null } : null,
     installments: installments.map(([number, month, value]) => ({
@@ -212,6 +214,66 @@ describe('getMonthCardItems (KTD6)', () => {
       cents: 8000,
       isForecast: false,
     });
+  });
+});
+
+describe('getPeriodPurchaseItems', () => {
+  const noon = (value: string) => new Date(`${value}T12:00:00.000Z`);
+  const purchase = (overrides: object = {}) => ({
+    id: 'notebook',
+    kind: 'PURCHASE' as 'PURCHASE' | 'REFUND',
+    description: 'Notebook',
+    totalValue: 1200,
+    purchaseDate: noon('2026-03-17'),
+    createdAt: noon('2026-03-17'),
+    installmentsCount: 12,
+    category: { id: 'electronics', key: 'electronics' },
+    ...overrides,
+  });
+  const getItems = (purchases: ReturnType<typeof purchase>[]) =>
+    getPeriodPurchaseItems(
+      [{ id: 'nubank', name: 'Nubank', purchases }],
+      day('2026-03-15'),
+      day('2026-03-21'),
+    );
+
+  it('counts a 12x purchase whole, on the day of the purchase', () => {
+    expect(getItems([purchase()])).toEqual([
+      {
+        id: 'notebook',
+        date: noon('2026-03-17'),
+        createdAt: noon('2026-03-17'),
+        description: 'Notebook',
+        cents: 120000,
+        categoryId: 'electronics',
+        source: { type: 'CARD', id: 'nubank', name: 'Nubank' },
+        installmentsCount: 12,
+      },
+    ]);
+  });
+
+  it('includes the first and the last day, and nothing around them', () => {
+    const days = ['2026-03-14', '2026-03-15', '2026-03-21', '2026-03-22'];
+
+    const items = getItems(
+      days.map((id) => purchase({ id, purchaseDate: noon(id) })),
+    );
+
+    expect(items.map(({ id }) => id)).toEqual(['2026-03-15', '2026-03-21']);
+  });
+
+  it('subtracts a refund, with or without a category', () => {
+    const items = getItems([
+      purchase({ kind: 'REFUND', totalValue: 80.1, category: null }),
+    ]);
+
+    expect(items).toMatchObject([{ cents: -8010, categoryId: null }]);
+  });
+
+  it('leaves out what was owed before fintrack', () => {
+    expect(
+      getItems([purchase({ category: { id: 'pre', key: 'pre_fintrack' } })]),
+    ).toEqual([]);
   });
 });
 

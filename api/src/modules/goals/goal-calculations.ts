@@ -66,11 +66,17 @@ export function getPeriodMonths(
   return months;
 }
 
+/** The contributions, each on its calendar day. */
 function getContributions(goal: GoalSnapshot) {
-  return goal.transactions.filter(
-    (transaction) =>
-      transaction.goalId === goal.id && transaction.type === 'EXPENSE',
-  );
+  return goal.transactions
+    .filter(
+      (transaction) =>
+        transaction.goalId === goal.id && transaction.type === 'EXPENSE',
+    )
+    .map((transaction) => ({
+      ...transaction,
+      date: toCalendarDate(transaction.date),
+    }));
 }
 
 function getTotalSavedInCents(goal: GoalSnapshot) {
@@ -83,6 +89,9 @@ function getTotalSavedInCents(goal: GoalSnapshot) {
 export function getTotalSaved(goal: GoalSnapshot) {
   return fromCents(getTotalSavedInCents(goal));
 }
+
+export const getMissingAmount = (targetAmount: number, totalSaved: number) =>
+  fromCents(Math.max(0, toCents(targetAmount) - toCents(totalSaved)));
 
 export function getGoalStatus(
   goal: GoalSnapshot,
@@ -112,18 +121,39 @@ export function getResolvedMonths(goal: GoalSnapshot) {
   return getPeriodMonths(goal).filter((monthKey) => resolved.has(monthKey));
 }
 
-export function getPendingMonths(goal: GoalSnapshot, today: Date) {
-  if (getGoalStatus(goal, today).status !== 'IN_PROGRESS') return [];
-
+/** Period months since the creation that are not resolved yet. */
+function getOpenMonths(goal: GoalSnapshot) {
   const creationMonth = getCreationMonth(goal);
   const resolved = new Set(getResolvedMonths(goal));
 
   return getPeriodMonths(goal).filter(
-    (monthKey) =>
-      monthKey >= creationMonth &&
-      !resolved.has(monthKey) &&
-      today >= getDayInMonth(monthKey, goal.contributionDay),
+    (monthKey) => monthKey >= creationMonth && !resolved.has(monthKey),
   );
+}
+
+/**
+ * The months due up to `until`. The status is today's, so a goal that ends
+ * before it stays. Months still ahead stop once the ones listed reach the target.
+ */
+export function getPendingMonths(
+  goal: GoalSnapshot,
+  today: Date,
+  until = today,
+) {
+  const { status } = getGoalStatus(goal, today);
+  if (status === 'ARCHIVED' || status === 'COMPLETED') return [];
+
+  const missingCents = toCents(goal.targetAmount) - getTotalSavedInCents(goal);
+
+  return getOpenMonths(goal)
+    .filter(
+      (monthKey) => until >= getDayInMonth(monthKey, goal.contributionDay),
+    )
+    .filter(
+      (monthKey, index) =>
+        today >= getDayInMonth(monthKey, goal.contributionDay) ||
+        toCents(goal.monthlyContribution) * index < missingCents,
+    );
 }
 
 export function getEvolutionSeries(
@@ -233,6 +263,31 @@ export function getGoalsSummary(goals: GoalSnapshot[], today: Date) {
   return {
     monthlyContribution: fromCents(monthlyContributionCents),
     totalSaved: fromCents(totalSavedCents),
+  };
+}
+
+/** The arithmetic of web/src/app/utils/goalPlanning.ts, on what the API already has. */
+export function getGoalPlanning(goal: GoalSnapshot) {
+  const remainingMonths = getOpenMonths(goal).length;
+  const targetCents = toCents(goal.targetAmount);
+  const totalCents = getTotalSavedInCents(goal);
+  const projectionCents =
+    totalCents + toCents(goal.monthlyContribution) * remainingMonths;
+
+  let suggestion: number | null = null;
+  if (totalCents >= targetCents) {
+    suggestion = 0;
+  } else if (remainingMonths > 0) {
+    suggestion = fromCents(
+      Math.ceil((targetCents - totalCents) / remainingMonths),
+    );
+  }
+
+  return {
+    remainingMonths,
+    suggestion,
+    projection: fromCents(projectionCents),
+    missing: fromCents(Math.max(0, targetCents - projectionCents)),
   };
 }
 

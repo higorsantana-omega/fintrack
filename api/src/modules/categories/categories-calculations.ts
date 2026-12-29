@@ -1,4 +1,4 @@
-import { getMonthKey, toCents } from 'src/shared/calendar';
+import { getMonthKey, isInPeriod, toCents } from 'src/shared/calendar';
 import {
   CARD_PAYMENT_CATEGORY_KEY,
   DEBT_CATEGORY_KEY,
@@ -73,6 +73,7 @@ type MonthPurchase = {
   kind: 'PURCHASE' | 'REFUND';
   description: string;
   purchaseDate: Date;
+  createdAt: Date;
   installmentsCount: number;
   category: { id: string; key: string | null } | null;
   installments: { number: number; invoiceMonth: Date; value: number }[];
@@ -97,6 +98,7 @@ export type MonthCardItem = CountedItem & {
   recurringChargeId: string | null;
   description: string;
   date: Date;
+  createdAt: Date;
   installmentNumber: number;
   installmentsCount: number;
   isForecast: boolean;
@@ -133,6 +135,7 @@ export function getMonthCardItems(
             cents: isRefund ? -cents : cents,
             description: purchase.description,
             date: purchase.purchaseDate,
+            createdAt: purchase.createdAt,
             installmentNumber: installment.number,
             installmentsCount: purchase.installmentsCount,
             isForecast: false,
@@ -157,6 +160,7 @@ export function getMonthCardItems(
           cents: toCents(forecast.value),
           description: rule.description,
           date: forecast.date,
+          createdAt: forecast.date,
           installmentNumber: 1,
           installmentsCount: 1,
           isForecast: true,
@@ -166,6 +170,46 @@ export function getMonthCardItems(
 
     return [...installments, ...forecasts];
   });
+}
+
+// Purchases of a period --------------------------------------------------------
+
+/** The shape `CardsRepository.findManyByUserId` returns, as far as needed. */
+export type PeriodCard = {
+  id: string;
+  name: string;
+  purchases: (Omit<MonthPurchase, 'installments'> & { totalValue: number })[];
+};
+
+/**
+ * Purchases and refunds of all cards made between two calendar days, both
+ * included, whole on the day of the purchase. Never the sum of the
+ * installments: a purchase already in progress only has the last ones.
+ */
+export function getPeriodPurchaseItems(
+  cards: PeriodCard[],
+  from: Date,
+  to: Date,
+) {
+  return cards.flatMap(({ id: cardId, name, purchases }) =>
+    purchases
+      .filter(
+        ({ category, purchaseDate }) =>
+          !SYSTEM_KEYS_OUT_OF_TOTALS.includes(category?.key) &&
+          isInPeriod(purchaseDate, from, to),
+      )
+      .map((purchase) => ({
+        id: purchase.id,
+        date: purchase.purchaseDate,
+        createdAt: purchase.createdAt,
+        description: purchase.description,
+        cents:
+          toCents(purchase.totalValue) * (purchase.kind === 'REFUND' ? -1 : 1),
+        categoryId: purchase.category?.id ?? null,
+        source: { type: 'CARD' as const, id: cardId, name },
+        installmentsCount: purchase.installmentsCount,
+      })),
+  );
 }
 
 // Totals (KTD4) ----------------------------------------------------------------

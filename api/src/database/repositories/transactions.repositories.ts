@@ -1,23 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import { FindAllFilters } from 'src/modules/transactions/transactions.service';
+import { PeriodFilters } from 'src/modules/transactions/transactions.service';
 
 @Injectable()
 export class TransactionsRepository {
   constructor(private readonly prismaService: PrismaService) {}
 
-  async findMany(userId: string, filters: FindAllFilters) {
+  /** In the order they were recorded. */
+  async findMany(
+    userId: string,
+    { from, to, bankAccountId, type }: PeriodFilters,
+  ) {
     return this.prismaService.transaction.findMany({
-      where: {
-        userId,
-        bankAccountId: filters.bankAccountId,
-        type: filters.type,
-        date: {
-          gte: new Date(Date.UTC(filters.year, filters.month)),
-          lt: new Date(Date.UTC(filters.year, filters.month + 1)),
-        },
-      },
+      where: { userId, bankAccountId, type, date: { gte: from, lt: to } },
       include: {
         category: {
           select: {
@@ -29,10 +25,20 @@ export class TransactionsRepository {
           },
         },
       },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
   }
 
-  /** The month's transactions with what the category totals need (R9, R37). */
+  async findManyByPeriod(
+    userId: string,
+    { from, to, bankAccountId, type }: PeriodFilters,
+  ) {
+    return this.prismaService.transaction.findMany({
+      where: { userId, bankAccountId, type, date: { gte: from, lt: to } },
+    });
+  }
+
+  /** The period's transactions with what the category totals need (R9, R37). */
   async findManyForSummary(userId: string, from: Date, to: Date) {
     return this.prismaService.transaction.findMany({
       where: { userId, date: { gte: from, lt: to } },
@@ -41,6 +47,7 @@ export class TransactionsRepository {
         name: true,
         value: true,
         date: true,
+        createdAt: true,
         type: true,
         categoryId: true,
         creditCardId: true,
@@ -56,7 +63,7 @@ export class TransactionsRepository {
   async findManyByGoalId(goalId: string) {
     return this.prismaService.transaction.findMany({
       where: { goalId },
-      orderBy: { date: 'asc' },
+      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       include: { bankAccount: { select: { id: true, name: true } } },
     });
   }

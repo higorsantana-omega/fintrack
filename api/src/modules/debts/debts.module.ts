@@ -16,5 +16,6 @@ import { ValidateBorrowerOwnershipService } from './validate-borrower-ownership.
     BorrowersService,
     ValidateBorrowerOwnershipService,
   ],
+  exports: [DebtsService, BorrowersService],
 })
 export class DebtsModule {}

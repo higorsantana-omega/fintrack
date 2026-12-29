@@ -1,5 +1,6 @@
 import {
   WishlistLinkSnapshot,
+  findSimilarExpenses,
   getItemLowestPrice,
   getLinkPriceSummary,
   getPlannedReminder,
@@ -258,5 +259,60 @@ describe('prices', () => {
     ]);
 
     expect(getLinkPriceSummary(link).variation).toBe(-0.2);
+  });
+});
+
+describe('findSimilarExpenses', () => {
+  const fone = { name: 'Fone', value: 380, day: day('2026-12-26') };
+  const expense = (ref: string, name: string, value: number, date: string) => ({
+    ref,
+    name,
+    value,
+    date: new Date(date),
+  });
+  const refsFor = (
+    expenses: ReturnType<typeof expense>[],
+    purchase: typeof fone = fone,
+  ) => findSimilarExpenses(expenses, purchase).map(({ ref }) => ref);
+
+  it('takes the same value, or one name inside the other, whatever the accents and case', () => {
+    expect(
+      refsFor([
+        expense('value', 'Compra na loja', 380, '2026-12-26T12:00:00Z'),
+        expense('longer', 'FÔNE bluetooth', 99, '2026-12-26T12:00:00Z'),
+        expense('neither', 'Mercado', 379.99, '2026-12-26T12:00:00Z'),
+      ]),
+    ).toEqual(['longer', 'value']);
+    expect(
+      refsFor([expense('shorter', 'Fone', 10, '2026-12-26T12:00:00Z')], {
+        ...fone,
+        name: 'Fone da Sony',
+      }),
+    ).toEqual(['shorter']);
+  });
+
+  it('looks 30 days away, by the São Paulo day', () => {
+    expect(
+      refsFor([
+        expense('thirty', 'Fone', 380, '2026-11-26T12:00:00Z'),
+        // Still November 25 in São Paulo.
+        expense('thirtyOne', 'Fone', 380, '2026-11-26T02:00:00Z'),
+        expense('after', 'Fone', 380, '2027-01-25T12:00:00Z'),
+        expense('tooLate', 'Fone', 380, '2027-01-26T12:00:00Z'),
+      ]),
+    ).toEqual(['after', 'thirty']);
+  });
+
+  it('puts first the ones alike in both, then the nearest, and stops at five', () => {
+    expect(
+      refsFor([
+        expense('f', 'Outra', 380, '2026-12-20T12:00:00Z'),
+        expense('e', 'Outra', 380, '2026-12-24T12:00:00Z'),
+        expense('d', 'Outra', 380, '2026-12-25T12:00:00Z'),
+        expense('c', 'Outra', 380, '2026-12-25T12:00:00Z'),
+        expense('b', 'Fone', 380, '2026-12-01T12:00:00Z'),
+        expense('a', 'Fone', 20, '2026-12-26T12:00:00Z'),
+      ]),
+    ).toEqual(['b', 'a', 'c', 'd', 'e']);
   });
 });

@@ -51,8 +51,8 @@ $ npm run start:prod
 # unit tests
 $ npm run test
 
-# e2e tests
-$ npm run test:e2e
+# e2e tests: they write to the database, so its name must end in _test
+$ DATABASE_URL="postgresql://root:root@localhost:5432/fintrack_test?schema=public" npm run test:e2e
 
 # test coverage
 $ npm run test:cov

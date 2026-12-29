@@ -34,6 +34,7 @@ import { UpdateExpectedValueDto } from './dto/update-expected-value.dto';
 import {
   DebtInstallment,
   InstallmentsPlan,
+  findEntry,
   getDebtState,
   getNewInstallmentRows,
   getPaymentName,
@@ -118,6 +119,7 @@ export class DebtsService {
     const payments = new Map(
       debt.transactions.map((transaction) => [transaction.id, transaction]),
     );
+    const entry = findEntry(debt);
 
     return {
       ...this.toDebtView(debt, today),
@@ -133,30 +135,31 @@ export class DebtsService {
         return {
           ...this.toInstallmentView(installment),
           state: installment.state,
-          payment: payment
-            ? {
-                transactionId: payment.id,
-                value: payment.value,
-                date: payment.date,
-                bankAccount: payment.bankAccount,
-              }
-            : null,
+          payment: payment ? this.toLinkedTransactionView(payment) : null,
         };
       }),
+      entry: entry ? this.toLinkedTransactionView(entry) : null,
       shortcuts: state.shortcuts,
       reminderNumbers: state.reminderNumbers,
       lastPaymentBankAccountId: this.getLastPaymentBankAccountId(debt),
     };
   }
 
-  /** Debts with an installment in reminder (R21), the nearest due date first. */
-  async findReminders(userId: string) {
+  /**
+   * Debts with an installment in reminder (R21), the nearest due date first.
+   * With `until`, the installments due up to that day.
+   */
+  async findReminders(userId: string, until?: Date) {
     const today = getToday();
     const debts = await this.debtsRepository.findOpenByUserId(userId);
 
     return debts
       .flatMap((debt) => {
-        const { installments, reminderNumbers } = getDebtState(debt, today);
+        const { installments, reminderNumbers } = getDebtState(
+          debt,
+          today,
+          until,
+        );
         const due = installments.filter(({ number }) =>
           reminderNumbers.includes(number),
         );
@@ -253,6 +256,48 @@ export class DebtsService {
    * its month reconcile the rows by number, but only without payments (R12).
    */
   async update(userId: string, debtId: string, updateDebtDto: UpdateDebtDto) {
+    const { data, reconciliation } = await this.planUpdate(
+      userId,
+      debtId,
+      updateDebtDto,
+    );
+
+    return this.debtsRepository.update(debtId, data, reconciliation);
+  }
+
+  /** The installments as `update` would leave them, with its refusals. Writes nothing. */
+  async previewUpdate(
+    userId: string,
+    debtId: string,
+    updateDebtDto: UpdateDebtDto,
+  ) {
+    const { debt, data, reconciliation } = await this.planUpdate(
+      userId,
+      debtId,
+      updateDebtDto,
+    );
+    const installments = reconciliation
+      ? [...reconciliation.update, ...reconciliation.create].map((row) => ({
+          ...row,
+          // Rows only change while the debt has no payment.
+          paymentTransactionId: null,
+        }))
+      : debt.installments;
+
+    return getDebtState(
+      { dueDay: data.dueDay, installments },
+      getToday(),
+    ).installments.map((installment) => ({
+      ...this.toInstallmentView(installment),
+      state: installment.state,
+    }));
+  }
+
+  private async planUpdate(
+    userId: string,
+    debtId: string,
+    updateDebtDto: UpdateDebtDto,
+  ) {
     const debt = await this.validateDebtOwnershipService.validate(
       userId,
       debtId,
@@ -272,18 +317,18 @@ export class DebtsService {
       plan.nextInstallment !== current.nextInstallment ||
       plan.nextDueMonth !== current.nextDueMonth;
 
-    if (!changed) return this.debtsRepository.update(debtId, data, null);
+    if (!changed) return { debt, data, reconciliation: null };
 
     if (hasRegisteredPayment(debt.installments)) {
       throw new ConflictException(HAS_PAYMENT_MESSAGE);
     }
     this.assertPlanIsValid(plan, getToday());
 
-    return this.debtsRepository.update(
-      debtId,
+    return {
+      debt,
       data,
-      getReconciliationPlan(debt.installments, plan),
-    );
+      reconciliation: getReconciliationPlan(debt.installments, plan),
+    };
   }
 
   /** R11: from an open installment to the last, open installments only. */
@@ -311,7 +356,8 @@ export class DebtsService {
     return null;
   }
 
-  async remove(userId: string, debtId: string) {
+  /** Refuses a debt that a removal would refuse. Nothing is deleted. */
+  async planRemoval(userId: string, debtId: string) {
     const debt = await this.validateDebtOwnershipService.validate(
       userId,
       debtId,
@@ -320,6 +366,10 @@ export class DebtsService {
     if (debt.transactions.length > 0) {
       throw new ConflictException(HAS_TRANSACTIONS_MESSAGE);
     }
+  }
+
+  async remove(userId: string, debtId: string) {
+    await this.planRemoval(userId, debtId);
 
     try {
       await this.debtsRepository.delete(debtId);
@@ -429,6 +479,18 @@ export class DebtsService {
       endsIn: state.endsIn,
       status: state.status,
       nextInstallment: next ? this.toInstallmentView(next) : null,
+    };
+  }
+
+  private toLinkedTransactionView(
+    transaction: DebtWithRelations['transactions'][number],
+  ) {
+    return {
+      transactionId: transaction.id,
+      value: transaction.value,
+      date: transaction.date,
+      createdAt: transaction.createdAt,
+      bankAccount: transaction.bankAccount,
     };
   }
 

@@ -52,6 +52,7 @@ import {
   getInvoiceDates,
   getInvoiceMonth,
   getInvoices,
+  getInvoicesDueUntil,
   isWithinDateWindow,
   getLimit,
   getReminderInvoices,
@@ -126,6 +127,43 @@ export class CardsService {
       }));
   }
 
+  /**
+   * Invoices with something to pay and recurring charges still to come, of the
+   * non-archived cards, up to a day. The forecast of an invoice already has
+   * its charges, so the two lists never add up.
+   */
+  async findDueUntil(userId: string, until: Date) {
+    const today = getToday();
+    const cards = await this.loadCards(userId, today);
+
+    return {
+      invoices: cards.flatMap((card) =>
+        getInvoicesDueUntil(card, today, until).map((invoice) => ({
+          cardId: card.id,
+          cardName: card.name,
+          month: formatMonthKey(invoice.month),
+          balance: invoice.balance,
+          forecast: invoice.forecast,
+          dueDate: toNoonUtc(invoice.dueDate),
+          status: invoice.status,
+        })),
+      ),
+      charges: cards.flatMap((card) =>
+        getForecasts(card, today, getInvoiceMonth(card.cycles, until))
+          .filter(({ date }) => date <= until)
+          .map(({ recurringChargeId, date, value }) => ({
+            recurringChargeId,
+            description: card.recurringCharges.find(
+              ({ id }) => id === recurringChargeId,
+            ).description,
+            cardName: card.name,
+            value,
+            date: toNoonUtc(date),
+          })),
+      ),
+    };
+  }
+
   async findOne(userId: string, cardId: string) {
     const today = getToday();
     const card = await this.loadCard(userId, cardId, today);
@@ -159,7 +197,15 @@ export class CardsService {
     };
   }
 
-  async update(userId: string, cardId: string, updateCardDto: UpdateCardDto) {
+  /**
+   * The card and, when the closing or due day changes, the version of the days
+   * an edit would record. Refusals included and nothing saved.
+   */
+  async planUpdate(
+    userId: string,
+    cardId: string,
+    updateCardDto: UpdateCardDto,
+  ) {
     const card = await this.validateCardOwnershipService.validate(
       userId,
       cardId,
@@ -175,10 +221,9 @@ export class CardsService {
       dueDay: updateCardDto.dueDay,
     };
 
-    return this.creditCardsRepository.update(
-      cardId,
-      this.toCardData(updateCardDto),
-      daysChanged
+    return {
+      card,
+      cycle: daysChanged
         ? {
             ...cycle,
             effectiveFrom: getMonthStart(
@@ -186,10 +231,21 @@ export class CardsService {
             ),
           }
         : null,
+    };
+  }
+
+  async update(userId: string, cardId: string, updateCardDto: UpdateCardDto) {
+    const { cycle } = await this.planUpdate(userId, cardId, updateCardDto);
+
+    return this.creditCardsRepository.update(
+      cardId,
+      this.toCardData(updateCardDto),
+      cycle,
     );
   }
 
-  async remove(userId: string, cardId: string) {
+  /** The card a removal would delete, or the refusal. Nothing is saved. */
+  async planRemoval(userId: string, cardId: string) {
     const card = await this.validateCardOwnershipService.validate(
       userId,
       cardId,
@@ -198,6 +254,12 @@ export class CardsService {
     if (card.purchases.length > 0 || card.payments.length > 0) {
       throw new ConflictException(HAS_ENTRIES_MESSAGE);
     }
+
+    return card;
+  }
+
+  async remove(userId: string, cardId: string) {
+    await this.planRemoval(userId, cardId);
 
     try {
       await this.creditCardsRepository.delete(cardId);
@@ -211,9 +273,9 @@ export class CardsService {
     return null;
   }
 
-  async archive(userId: string, cardId: string) {
-    const today = getToday();
-    const card = await this.loadCard(userId, cardId, today);
+  /** The card an archiving would close, or the refusal. Nothing is archived. */
+  async planArchive(userId: string, cardId: string) {
+    const card = await this.loadCard(userId, cardId, getToday());
     this.assertNotArchived(card);
 
     const { used } = getLimit(card);
@@ -225,6 +287,13 @@ export class CardsService {
         owed: used,
       });
     }
+
+    return card;
+  }
+
+  async archive(userId: string, cardId: string) {
+    const today = getToday();
+    await this.planArchive(userId, cardId);
 
     const archived = await this.creditCardsRepository.archive(cardId, today);
     if (!archived) throw new ConflictException(ARCHIVED_CARD_MESSAGE);
@@ -325,7 +394,8 @@ export class CardsService {
     return this.validateCardOwnershipService.validate(userId, cardId);
   }
 
-  private async loadCards(userId: string, today: Date) {
+  /** Every card, archived ones too, once the charges due up to today exist. */
+  async loadCards(userId: string, today: Date) {
     await this.cardPurchasesRepository.materializeRecurringCharges(
       userId,
       today,

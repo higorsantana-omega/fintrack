@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
 import { TransactionsRepository } from 'src/database/repositories/transactions.repositories';
+import { getPeriodEnd, isInPeriod, sortNewest } from 'src/shared/calendar';
 import { ValidateBankAccountOwnershipService } from '../bank-accounts/validate-bank-account-ownership.service';
 import { ValidateCategoryOwnershipService } from '../categories/validate-category-ownership.service';
 import { TransactionType } from './entities/transaction.entity';
@@ -9,6 +10,13 @@ import { TransactionType } from './entities/transaction.entity';
 export type FindAllFilters = {
   month: number;
   year: number;
+  bankAccountId?: string;
+  type?: TransactionType;
+};
+
+export type PeriodFilters = {
+  from: Date;
+  to: Date;
   bankAccountId?: string;
   type?: TransactionType;
 };
@@ -35,14 +43,32 @@ export class TransactionsService {
     });
   }
 
-  findAllByUserId(userId: string, filters: FindAllFilters) {
+  /** The transactions of a month, by the days of São Paulo. */
+  async findAllByUserId(userId: string, filters: FindAllFilters) {
     const { month, year, bankAccountId, type } = filters;
-    return this.transactionsRepository.findMany(userId, {
-      month,
-      year,
+    const from = new Date(Date.UTC(year, month));
+    const to = new Date(Date.UTC(year, month + 1, 0));
+    const transactions = await this.transactionsRepository.findMany(userId, {
+      from,
+      to: getPeriodEnd(to),
       bankAccountId,
       type,
     });
+
+    return transactions.filter(({ date }) => isInPeriod(date, from, to));
+  }
+
+  /** The transactions between two calendar days, both included, newest first. */
+  async findAllByPeriod(userId: string, filters: PeriodFilters) {
+    const { from, to } = filters;
+    const transactions = await this.transactionsRepository.findManyByPeriod(
+      userId,
+      { ...filters, to: getPeriodEnd(to) },
+    );
+
+    return sortNewest(
+      transactions.filter(({ date }) => isInPeriod(date, from, to)),
+    );
   }
 
   findOne(id: number) {

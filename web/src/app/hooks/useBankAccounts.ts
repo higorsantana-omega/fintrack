@@ -2,11 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import { bankAccountsService } from '../services/bankAccountsService'
 
 export function useBankAccounts () {
-  const { data, isFetching } = useQuery({
+  const { data, isFetching, isInitialLoading } = useQuery({
     queryKey: ['bankAccounts'],
-    queryFn: bankAccountsService.getAll,
-    staleTime: Infinity
+    queryFn: bankAccountsService.getAll
   })
 
-  return { accounts: data ?? [], isFetching }
+  return { accounts: data ?? [], isFetching, isInitialLoading }
 }

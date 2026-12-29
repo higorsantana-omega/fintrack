@@ -8,5 +8,6 @@ import { CategoriesModule } from '../categories/categories.module';
   imports: [BankAccountsModule, CategoriesModule],
   controllers: [TransactionsController],
   providers: [TransactionsService],
+  exports: [TransactionsService],
 })
 export class TransactionsModule {}
