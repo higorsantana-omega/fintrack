@@ -21,6 +21,7 @@ import { ProfileTools } from './tools/profile.tools';
 import { RemindersTools } from './tools/reminders.tools';
 import { TransactionsTools } from './tools/transactions.tools';
 import { WishlistTools } from './tools/wishlist.tools';
+import { WishlistPurchaseService } from './tools/wishlist-purchase';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { WishlistTools } from './tools/wishlist.tools';
     DebtsTools,
     BorrowersTools,
     WishlistTools,
+    WishlistPurchaseService,
     RemindersTools,
     DeleteRecordTools,
   ],

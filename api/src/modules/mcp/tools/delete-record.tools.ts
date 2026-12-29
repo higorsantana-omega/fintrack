@@ -53,13 +53,13 @@ import {
   getLink,
   toTransactionReply,
 } from './transactions.tools';
+import { WishlistTools } from './wishlist.tools';
 import {
-  WishlistTools,
   toItemDetailReply,
   toLinkDetailReply,
   toListReply,
   toPriceReply,
-} from './wishlist.tools';
+} from './wishlist-replies';
 
 type Removal = {
   /** What tells the record apart, with the final values the removal takes. */
